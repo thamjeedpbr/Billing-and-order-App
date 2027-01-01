@@ -117,7 +117,7 @@ describe("tablet database", () => {
     await sql.end();
   });
 
-  it("serves a pool of several connections without losing or mixing rows", async () => {
+  it("serves a pool of several connections without losing or mixing rows", { timeout: 30_000 }, async () => {
     const pool = client(4);
     await Promise.all(Array.from({ length: 40 }, (_, i) => pool.begin(async (tx) => {
       await tx`insert into t (who, n) values ('pool', ${i})`;

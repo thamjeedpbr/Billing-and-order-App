@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { openRegister, closeRegister, registerReportFor } from "@/lib/services/register";
+import { cashInHand, openRegister, closeRegister, registerReportFor } from "@/lib/services/register";
 import type { RegisterReport } from "@/lib/services/register-report";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
@@ -14,7 +14,7 @@ const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"] as 
 
 function Keypad({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const t = useT();
-  const key = (k: string) => onChange(k === "⌫" ? value.slice(0, -1) : value === "0" ? k : (value + k).replace(/^0+(?=\d)/, ""));
+  const key = (k: string) => onChange(k === "⌫" ? value.slice(0, -1) : value === "0" ? k : /\.\d{2}$/.test(value) ? value : (value + k).replace(/^0+(?=\d)/, ""));
   return (
     <div className="grid grid-cols-6 gap-1.5">
       {KEYS.map((k) => (
@@ -24,12 +24,14 @@ function Keypad({ value, onChange }: { value: string; onChange: (v: string) => v
   );
 }
 
-/** Simple POS: open the cash register with the opening cash, in big type with a keypad. */
+/** Both POS screens: open the cash register with the cash in the drawer, typed or taken from the Cash in hand account. */
 export function SimpleOpenRegister({ locationId, sym, onClose }: { locationId: number; sym: string; onClose: () => void }) {
   const t = useT();
   const router = useRouter();
   const [amount, setAmount] = useState("");
   const [pending, start] = useTransition();
+  const [hand, setHand] = useState<{ account: string | null; balance: string } | null>(null);
+  useEffect(() => { void cashInHand({ locationId }).then((r) => { if (r.ok) setHand(r.data); }, () => undefined); }, [locationId]);
   return (
     <Sheet title={t("Open the cash register")} onClose={onClose} width="w-[520px]" zIndex="z-[160]">
       <p className="mb-3 text-[16px] text-ink-soft">{t("Count the cash in the drawer before the first sale and type it here.")}</p>
@@ -37,6 +39,11 @@ export function SimpleOpenRegister({ locationId, sym, onClose }: { locationId: n
         <span className="text-[16px] font-semibold">{t("Cash in the drawer")}</span>
         <span className="text-[34px] font-black tabular-nums">{fmt(Number(amount || 0).toFixed(2), sym)}</span>
       </div>
+      {hand?.account && Number(hand.balance) >= 0 && (
+        <button type="button" onClick={() => setAmount(String(Number(hand.balance)))} className="mb-3 flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border-2 border-accent bg-white px-4 text-left text-[16px] font-semibold text-accent active:bg-brand-soft">
+          <span>{t("Use the balance of {account}", { account: hand.account })}</span><b className="tabular-nums">{fmt(hand.balance, sym)}</b>
+        </button>
+      )}
       <Keypad value={amount} onChange={setAmount} />
       <button
         type="button"

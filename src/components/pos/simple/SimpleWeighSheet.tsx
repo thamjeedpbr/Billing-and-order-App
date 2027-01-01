@@ -104,7 +104,7 @@ export function SimpleWeighSheet({ order, onClose, onAllDone }: { order: Order; 
       ) : (
         <div>
           <p className="mb-3 text-[15px] text-ink-soft">
-            {noScreen ? t("This kitchen has no screen: type the weight written on the slip.") : t("Tap an item and type the weight the cutter calls out.")}
+            {noScreen ? t("This kitchen has no screen: type the weight written on the slip.") : t("Tap an item and type the weight.")}
           </p>
           {lines == null && <p className="py-8 text-center text-[16px] text-ink-soft">{t("Loading…")}</p>}
           {lines != null && lines.length === 0 && <p className="py-8 text-center text-[16px] text-ink-soft">{error ?? t("Nothing to weigh on this order")}</p>}

@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, pick, userName, n2, optionRows, capRows, inList } from "@/lib/reports/sql";
+import { window, locScope, pick, userName, n2, optionRows, capRows, inList, dayDate, dayClock } from "@/lib/reports/sql";
 import { lastMonths } from "@/lib/reports/periods";
 import { localDate } from "@/lib/reports/range";
 
@@ -44,7 +44,7 @@ const groupOptions = (keys: readonly GroupKey[]) => keys.map((k) => ({ value: k,
 function groupExprs(g: GroupKey, f: ReportFilters) {
   const G = GROUPS[g];
   if (g !== "day") return G;
-  const day = sql`(d.doc_date at time zone ${f.tz})::date`;
+  const day = dayDate(f, "d.doc_date");
   return { ...G, key: day, name: sql`${day}::text` };
 }
 
@@ -272,7 +272,7 @@ async function purchaseSale(session: Session, f: ReportFilters): Promise<ReportR
 // ---------------------------------------------------------------- product purchase vs sale, month by month
 const PS_MONTHS = ["1", "3", "6", "12"] as const;
 const PS_GROUPS = ["supplier", "category", "brand"] as const;
-const psMonths = (f: ReportFilters) => lastMonths(localDate(f.tz), Number(pick(f.params.months, PS_MONTHS, "3")));
+const psMonths = (f: ReportFilters) => lastMonths(localDate(f.tz, 0, Date.now() - (f.dayStart ?? 0) * 3_600_000), Number(pick(f.params.months, PS_MONTHS, "3")));
 
 /**
  * One row per product bought or sold in the last N months, under its supplier / category / brand: stock on hand now,
@@ -285,7 +285,7 @@ async function productPurchaseSale(session: Session, f: ReportFilters): Promise<
   const span: ReportFilters = { ...f, from: months[0]!.from, to: months[months.length - 1]!.to };
   const g = pick(f.params.groupBy, PS_GROUPS, "supplier");
   const cat = Number(f.params.category) || null;
-  const ym = sql`to_char(d.doc_date at time zone ${f.tz}, 'YYYY-MM')`;
+  const ym = sql`to_char(${dayClock(f, "d.doc_date")}, 'YYYY-MM')`;
   const scope = sql`d.business_id = ${bid} and ${window(span, "d.doc_date")} and ${locScope(session, f, "d.location_id")}`;
   const moves = await db.execute<{ product_id: number; ym: string; bought: string; sold: string }>(sql`
     select x.product_id, x.ym, sum(x.bought) as bought, sum(x.sold) as sold from (

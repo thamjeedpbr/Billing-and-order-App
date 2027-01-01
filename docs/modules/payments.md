@@ -190,6 +190,10 @@ original), and both stay allocated to the cancelled document (an edit's `sale_re
 reads as 0 paid. So a closed register keeps its totals, a locked month does not move, and the close of the register the
 money leaves from expects it. Test: `tests/cash-register-refunds.test.ts`.
 
+**Register first (2027-01-01, docs/43 §3.6).** *Open the cash register before billing* is now in Settings › POS settings. It also covers orders, and is on for new companies. Opening can start from the balance of the branch's Cash in hand account (`cashInHand`) or a typed amount; it moves no money. Both POS screens open and close the register in place, and ask to close one left open from an earlier day or at sign-out.
+
+**SALES on the POS** lists the counter's bills with Change payment (§Fix payment), Edit and Return.
+
 ## 5. Reports (reference names)
 | Report | Reference | Content |
 |---|---|---|

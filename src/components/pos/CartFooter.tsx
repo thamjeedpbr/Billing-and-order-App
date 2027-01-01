@@ -29,8 +29,12 @@ export function CartFooter({
   onCredit,
   onPay,
   registerClosed = false,
+  onOpenRegister,
   onStartAgain,
+  order = null,
 }: {
+  /** Settings › POS settings: "beside" = Order next to Pay, "only" = Order in place of it; null = bills as before */
+  order?: "beside" | "only" | null;
   lineCount: number;
   sub: Decimal;
   tax: Decimal;
@@ -50,7 +54,7 @@ export function CartFooter({
   customer: Customer | null;
   /** Keep the cart for later (or open the kept bills when the cart is empty). */
   onPark: () => void;
-  /** Send the cutting items to the station as an order without taking money. */
+  /** Order now, pay later: sends the kitchen items to the station as an order without taking money. */
   onSend: () => void;
   /** Bill on credit to the selected customer. */
   onCredit: () => void;
@@ -58,18 +62,19 @@ export function CartFooter({
   onPay: () => void;
   /** Bills need an open cash register and this cashier has none: the pay button becomes the way to open it. */
   registerClosed?: boolean;
+  onOpenRegister?: () => void;
   /** Empty the cart (asks first). */
   onStartAgain: () => void;
 }) {
   const row = "flex items-center justify-between gap-2 text-[13px] text-ink-soft";
-  /** In place of Pay while the register is closed. A link, not a dead button: the cart is kept and is back on return. */
+  /** In place of Pay while the register is closed. */
   const openRegister = (cls: string) => (
-    <a href="/register" className={`inline-flex items-center justify-center gap-2 rounded-xl border border-stop bg-white px-3 text-center font-semibold leading-tight text-stop hover:bg-stop-soft active:translate-y-px ${cls}`}>
+    <button type="button" onClick={onOpenRegister} className={`inline-flex items-center justify-center gap-2 rounded-xl border border-stop bg-white px-3 text-center font-semibold leading-tight text-stop hover:bg-stop-soft active:translate-y-px ${cls}`}>
       <Icon name="cash" className="h-6 w-6 shrink-0" />
-      <span>Open the cash register<span className="block text-[12px] font-normal">needed before you can bill</span></span>
-    </a>
+      <span>Open the cash register<span className="block text-[12px] font-normal">needed before you can sell</span></span>
+    </button>
   );
-  const payTitle = isKitchenCart ? "Take the payment now as an advance and send to the station; the bill is raised at the actual weight" : undefined;
+  const payTitle = isKitchenCart && !order ? "Take the payment now as an advance and send to the station; the bill is raised at the actual weight" : undefined;
   return (
       <div className="border-t border-line bg-white px-3.5 pb-3.5 pt-2.5">
         <div className="grid gap-1">
@@ -97,34 +102,34 @@ export function CartFooter({
           <span className="text-[30px] font-semibold leading-none tracking-tight tabular-nums text-ink">{fmt(total, sym)}</span>
         </div>
 
-        {/* One big blue button to take money. A cutting cart adds Send (to the station, pay at hand-over) beside it. */}
-        {isKitchenCart ? (
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
+        {/* One big blue button to take money. A kitchen cart, or Settings › POS settings, adds Send / Order (pay later) beside it. */}
+        {registerClosed ? openRegister("mt-2.5 h-[60px] w-full text-[17px]") : isKitchenCart || order ? (
+          <div className={`mt-2.5 grid gap-2 ${order === "only" ? "" : "grid-cols-2"}`}>
             <Button
               variant="primary"
               className="!h-[60px] !rounded-xl !px-3 !text-[17px] leading-tight"
               disabled={!lineCount || busy}
               onClick={onSend}
-              title={isFuture ? `Book the order for ${laterLabel}; cutting items go to the station now with the delivery date` : "Send cutting items to the station now; collect payment on the actual weight when it is ready"}
+              title={isFuture ? `Book the order for ${laterLabel}; kitchen items go to the kitchen now with the delivery date` : order ? "Take the order now and the money later, from Orders" : "Send the kitchen items to the kitchen now; collect the money when it is ready"}
             >
-              <Icon name="scale" className="h-6 w-6 shrink-0" />
-              <span className="text-left">{isFuture ? "Book order" : "Send"}<span className="block text-[12px] font-normal opacity-80">{isFuture ? "pay on delivery" : "pay after cutting"}</span></span>
+              <Icon name="receipt" className="h-6 w-6 shrink-0" />
+              <span className="text-left">{isFuture ? "Book order" : order ? "Order" : "Send"}<span className="block text-[12px] font-normal opacity-80">{isFuture ? "pay on delivery" : "pay later"}</span></span>
             </Button>
-            {registerClosed ? openRegister("h-[60px] text-[14px]") : (
+            {order === "only" ? null : (
             <Button variant="money" className="!h-[60px] !rounded-xl !px-3 !text-[17px]" disabled={!lineCount || busy} onClick={onPay} hotkey="F9" title={payTitle}>
               <Icon name="cash" className="h-6 w-6 shrink-0" />
               {isFuture ? "Take advance" : `Pay ${fmt(total, sym)}`}
             </Button>
             )}
           </div>
-        ) : registerClosed ? openRegister("mt-2.5 h-[60px] w-full text-[17px]") : (
+        ) : (
           <Button variant="money" className="mt-2.5 !h-[60px] w-full !rounded-xl !text-[20px]" disabled={!lineCount || busy} onClick={onPay} hotkey="F9">
             <Icon name="cash" className="h-[26px] w-[26px] shrink-0" />
             Pay {fmt(total, sym)}
           </Button>
         )}
 
-        <div className={`mt-2 grid gap-2 ${can.credit && !isFuture ? "grid-cols-3" : "grid-cols-2"}`}>
+        <div className={`mt-2 grid gap-2 ${can.credit && !isFuture && order !== "only" ? "grid-cols-3" : "grid-cols-2"}`}>
           {can.park ? (
             <Button variant="secondary" className="!px-2 !text-[14px]" disabled={busy} onClick={onPark} title="Keep this cart for later, or open the kept bills (F6)" aria-keyshortcuts="F6">
               <Icon name="pause" className="h-[18px] w-[18px] shrink-0" />
@@ -134,11 +139,11 @@ export function CartFooter({
           ) : (
             <span />
           )}
-          {can.credit && !isFuture && (
+          {can.credit && !isFuture && order !== "only" && (
             <Button
               variant="secondary"
               className="!px-2 !text-[14px]"
-              disabled={!lineCount || busy}
+              disabled={!lineCount || busy || registerClosed}
               onClick={onCredit}
               title={customer && !customer.isDefault ? `Bill on credit to ${customer.name}` : "Bill on credit (pick a customer first)"}
             >

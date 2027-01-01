@@ -17,7 +17,7 @@ type Opts = { locations: Array<{ id: number; name: string }>; priceGroups: Array
 /** Example items for the preview when the shop has none on the scales yet. */
 const DEMO: ScaleItem[] = [
   { variationId: 0, productId: 0, plu: "101", name: "Tomato", sku: "TOM", barcode: null, categoryId: null, category: "Vegetables", price: "40", weighed: true, shelfDays: 3, tareG: null },
-  { variationId: 0, productId: 0, plu: "200", name: "Chicken curry cut", sku: "CHK-CC", barcode: null, categoryId: null, category: "Meat", price: "240", weighed: true, shelfDays: 1, tareG: 10 },
+  { variationId: 0, productId: 0, plu: "200", name: "Tomato", sku: "TOM-1", barcode: null, categoryId: null, category: "Vegetables", price: "240", weighed: true, shelfDays: 1, tareG: 10 },
   { variationId: 0, productId: 0, plu: "305", name: "Coconut", sku: "COC", barcode: null, categoryId: null, category: "Fruits", price: "35", weighed: false, shelfDays: null, tareG: null },
 ];
 

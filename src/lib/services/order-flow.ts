@@ -7,6 +7,8 @@ import { actorName, can, type Session } from "@/lib/auth/session";
 import { logEvent } from "@/lib/db/log";
 import { storeSettings } from "@/lib/store/rules";
 import { orderAcceptOf, orderAlertsOf, shopOpen, type AlertOrder, type OrderAccept, type OrderAlerts, type OrderPoll } from "@/lib/order-alerts";
+import type { PosSettings } from "@/lib/pos-orders";
+import { dayStartOf, shopDay } from "@/lib/dates";
 import { confirmLineQuantity, nextToken, sendToKitchen, updateLineStatus } from "./kitchen";
 import type { Tx } from "./stock";
 
@@ -92,6 +94,12 @@ export async function startPreparingTx(tx: Tx, session: Session, id: number): Pr
 /** Ready: every open kitchen item at its real weight (`weights`, by ticket line), or the order itself when it has none. */
 export async function markReadyTx(tx: Tx, session: Session, id: number, weights: Record<string, string>): Promise<number | null> {
   const o = await openOrderTx(tx, session, id);
+  // paid before it was ready, with nothing at a station: only the mark comes off (docs/43 §3.3)
+  if (!o.lines.length && o.status === "invoiced" && (o.meta as { counterPreparing?: boolean } | null)?.counterPreparing) {
+    await tx.execute(sql`update documents set meta = meta - 'counterPreparing', updated_at = now() where id = ${id}`);
+    await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "sales_order", entityId: id, action: "ready" });
+    return o.locationId;
+  }
   if (!o.lines.length) {
     if (o.type !== "sales_order" || o.status !== "confirmed") throw new AppError("This order is already finished");
     await tx.update(s.documents).set({ status: "ready", updatedAt: new Date() }).where(eq(s.documents.id, id));
@@ -155,6 +163,23 @@ export async function orderPoll(session: Session): Promise<OrderPoll> {
     place: r.address ? [r.address.line1, r.address.landmark, r.address.city].filter(Boolean).join(", ") || null : null, notes: r.notes, items: r.items ?? [], createdAt: new Date(r.created_at).toISOString(),
   }));
   return { now: Date.now(), waiting: Number(counts[0]?.n ?? 0), orders, ready: ready.map((r) => ({ id: Number(r.id), token: String(r.token) })) };
+}
+
+/**
+ * Settings › POS settings: `settings.pos.orders`, `settings.pos.require_register`, `settings.day_start`. The hour the day
+ * starts can't move while the Daily money report has a day counted and not finished: its money would change sides.
+ */
+export async function savePosSettings(tx: Tx, session: Session, v: PosSettings) {
+  const bid = session.business!.id;
+  const [b] = await tx.select({ settings: s.businesses.settings, tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, bid)).for("update");
+  if (dayStartOf(b) !== v.dayStart) {
+    const today = shopDay(new Date(), b!.tz, dayStartOf(b));
+    const [open] = await tx.execute<{ day: string }>(sql`select day::text as day from money_days where business_id = ${bid} and (status <> 'verified' or day >= ${today}::date) order by day desc limit 1`);
+    if (open) throw new AppError("A day in the Daily money report is counted but not finished, or today is already counted. Finish it and change this tomorrow before counting.", "dayStart", "CONFLICT");
+  }
+  await tx.execute(sql`update businesses set settings = coalesce(settings, '{}'::jsonb)
+    || jsonb_build_object('day_start', ${v.dayStart}::int, 'pos', coalesce(settings->'pos', '{}'::jsonb) || jsonb_build_object('orders', ${JSON.stringify(v.orders)}::jsonb, 'require_register', ${v.requireRegister}::boolean)), updated_at = now() where id = ${bid}`);
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "pos_settings", entityId: bid, action: "updated", changes: { ...v.orders, requireRegister: v.requireRegister, dayStart: v.dayStart } });
 }
 
 /** Settings › Order alerts and › Accepting orders. */

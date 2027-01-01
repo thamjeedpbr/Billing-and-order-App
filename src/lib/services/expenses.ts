@@ -1,4 +1,5 @@
 "use server";
+import { shopDayOf } from "@/lib/shop-day";
 import { revalidatePath } from "next/cache";
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -197,7 +198,7 @@ export async function listExpenses(session: Session, q: { search?: string; categ
   else if (q.status === "asset") conds.push(sql`${s.documents.assetLedgerId} is not null`, eq(s.documents.status, "final"));
   else if (q.status === "cancelled") conds.push(eq(s.documents.status, "cancelled"));
   // From / To are local calendar days on the business clock (docs/06 §18), not UTC days
-  const day = sql`(${s.documents.docDate} at time zone ${session.business!.timeZone ?? "Asia/Kolkata"})::date`;
+  const days = shopDayOf(session.business), day = days.of(sql`${s.documents.docDate}`);
   const DAY = /^\d{4}-\d{2}-\d{2}$/;
   if (q.from && DAY.test(q.from)) conds.push(sql`${day} >= ${q.from}::date`);
   if (q.to && DAY.test(q.to)) conds.push(sql`${day} <= ${q.to}::date`);
@@ -207,7 +208,7 @@ export async function listExpenses(session: Session, q: { search?: string; categ
     .from(s.documents).leftJoin(s.expenseCategories, eq(s.expenseCategories.id, s.documents.expenseCategoryId)).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).leftJoin(s.users, eq(s.users.id, s.documents.createdBy))
     .where(where).orderBy(desc(s.documents.docDate), desc(s.documents.id)).limit(pageSize).offset((page - 1) * pageSize);
   const agg = await db.select({ n: sql<number>`count(*)`, total: sql<string>`coalesce(sum(grand_total) filter (where status = 'final'), 0)`, due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status = 'final'), 0)` }).from(s.documents).leftJoin(s.expenseCategories, eq(s.expenseCategories.id, s.documents.expenseCategoryId)).where(where);
-  const month = await db.select({ v: sql<string>`coalesce(sum(grand_total), 0)` }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), isNull(s.documents.assetLedgerId), eq(s.documents.status, "final"), can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id), can(session, "location.access_all") ? undefined : inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]), sql`doc_date >= date_trunc('month', now() at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}) at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}`));
+  const month = await db.select({ v: sql<string>`coalesce(sum(grand_total), 0)` }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), isNull(s.documents.assetLedgerId), eq(s.documents.status, "final"), can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id), can(session, "location.access_all") ? undefined : inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]), sql`doc_date >= ${days.begins(sql`date_trunc('month', ${days.clock(sql`now()`)})::date`)}`));
   return { rows, total: Number(agg[0]?.n ?? 0), page, pageSize, kpi: { total: agg[0]!.total, due: agg[0]!.due, month: month[0]!.v } };
 }
 export async function getExpense(session: Session, id: number) {

@@ -48,9 +48,20 @@ async function usedFonts(doc: Document, fonts: ReturnType<typeof pageRules>["fon
   return out.join("\n");
 }
 
-/** The receipt in `doc` as bands for a printer `paperWidthMm` wide. Throws when it can't be drawn. */
-export async function drawReceipt(doc: Document, paperWidthMm: number): Promise<Band[]> {
-  const el = doc.querySelector<HTMLElement>(".receipt");
+/**
+ * Every slip on the page, top to bottom: a bill is one; an order may be the order bill and the kitchen's slip, each
+ * printed on its own so the printer cuts between them.
+ */
+export async function drawReceipts(doc: Document, paperWidthMm: number): Promise<Band[][]> {
+  const out: Band[][] = [];
+  const n = Math.max(1, doc.querySelectorAll(".receipt").length);
+  for (let i = 0; i < n; i++) out.push(await drawReceipt(doc, paperWidthMm, i));
+  return out;
+}
+
+/** The receipt in `doc` (the `nth` on the page) as bands for a printer `paperWidthMm` wide. Throws when it can't be drawn. */
+export async function drawReceipt(doc: Document, paperWidthMm: number, nth = 0): Promise<Band[]> {
+  const el = doc.querySelectorAll<HTMLElement>(".receipt")[nth];
   if (!el) throw new Error("No receipt on the page");
   if (!doc.getElementById("picture-css")) {
     const st = doc.createElement("style");

@@ -2,10 +2,11 @@ import "server-only";
 import type { Session } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { REPORTS } from "@/lib/reports/registry";
-import { readFilters, sortRows } from "@/lib/reports/run";
+import { keepsCalendar, readFilters, sortRows } from "@/lib/reports/run";
 import type { ParamDef, ReportDef, ReportResult } from "@/lib/reports/types";
 import { rentalReport } from "@/lib/services/rental-reports";
 import { boughtSold, byBrand, marginSchemeSales, profitPerDevice, usedStock } from "@/lib/services/used-devices-reports";
+import { dayStartOf, shopDay } from "@/lib/dates";
 import { localDate } from "@/lib/reports/range";
 import { taxSystemOf, taxWords } from "@/lib/tax-system";
 import { gate, type Access } from "./catalog";
@@ -74,7 +75,7 @@ export async function runMcpReport(session: Session, access: Access, a: ReportAr
   if (!fits(session, r)) return { error: `The report "${r.key}" is not for this business's tax system or country. Pick one of the keys listed in run_report.` };
   const b = session.business!;
   const tz = b.timeZone ?? "Asia/Kolkata";
-  const period = r.dated ? periodFromArgs(a, localDate(tz), b.fyStartMonth ?? 4) : { from: "", to: "", label: "now (this report has no dates)" };
+  const period = r.dated ? periodFromArgs(a, r.def && keepsCalendar(r.def) ? localDate(tz) : shopDay(new Date(), tz, dayStartOf(b)), b.fyStartMonth ?? 4) : { from: "", to: "", label: "now (this report has no dates)" };
   if ("error" in period) return { error: period.error };
 
   if (r.custom) {

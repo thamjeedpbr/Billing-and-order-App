@@ -41,7 +41,7 @@ async function signIn(formData: FormData) {
   redirect(s ? (safeNext ? next : await landingPath(s)) : "/login?error=No%20app%20user%20linked%20to%20this%20login");
 }
 
-const POINTS = ["Counter billing with kitchen & cutting stations", "Stock, batches and FIFO costing", "GST invoices, statements on WhatsApp", "Works on tablet, desktop and phone"];
+const POINTS = ["Counter billing with kitchen orders", "Stock, batches and FIFO costing", "GST invoices, statements on WhatsApp", "Works on tablet, desktop and phone"];
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; next?: string; method?: string; reset?: string }> }) {
   const desktop = isDesktop();

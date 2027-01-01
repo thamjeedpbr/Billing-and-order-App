@@ -1,3 +1,4 @@
+import { dayStartNote, dayStartOf } from "@/lib/dates";
 import { Fragment, Suspense } from "react";
 import { RepairWidget } from "@/components/dashboard/widgets/RepairWidget";
 import { UsedDevicesWidget } from "@/components/dashboard/widgets/UsedDevicesWidget";
@@ -78,7 +79,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   return (
     <div>
-      <PageHeader phoneBar={false} title={`${greeting(s.business?.timeZone)}, ${first}`} subtitle={`${fmtDate(new Date())}, ${location ?? s.business?.name}`} />
+      <PageHeader phoneBar={false} title={`${greeting(s.business?.timeZone)}, ${first}`} subtitle={[`${fmtDate(new Date())}, ${location ?? s.business?.name}`, dayStartNote(dayStartOf(s.business))].filter(Boolean).join(" · ")} />
       {keys.length > 0 && (
         <nav aria-label="Start" className={`mb-3 grid gap-2 grid-cols-2 sm:grid-cols-3 ${keys.length === 5 || keys.length === 6 ? "xl:grid-cols-6" : "xl:grid-cols-4"}`}>
           {keys.map((x, i) => <Keyed key={x.href} k={String(i + 1)} label={x.label.toLowerCase()}><Key href={x.href} icon={<Icon name={x.icon} />} label={x.label} hint={x.desc} go={i === 0} n={i + 1} phone={phoneKey(x.href)} /></Keyed>)}

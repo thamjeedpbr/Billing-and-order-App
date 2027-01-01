@@ -56,7 +56,7 @@ export async function createBusinessOnPc(input: NewLocalBusiness) {
     const [b] = await tx.insert(s.businesses).values({
       name: input.businessName, ...newBusinessFields(country), taxNumber1: input.taxNumber, ...(input.shopType ? { shopType: input.shopType } : {}),
       enabledModules: { kitchen: true, printer: true, delivery: true, manufacturing: false, lanes: false, commissions: false },
-      settings: { setup: "offline_hub", node: { code: FIRST_NODE }, pos: { allow_overselling: true } },
+      settings: { setup: "offline_hub", node: { code: FIRST_NODE }, pos: { allow_overselling: true, require_register: true } },
     }).returning();
     const [loc] = await tx.insert(s.locations).values({ businessId: b!.id, code: input.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: input.shopName,
       addressLine1: input.address ?? null, mobile: input.phone ?? null, state: india ? input.state : null, stateCode: india ? input.stateCode : null, country: country.code }).returning();

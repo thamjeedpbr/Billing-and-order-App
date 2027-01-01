@@ -1,5 +1,9 @@
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import QRCode from "qrcode";
+import { orderSlips, posOrdersOf, upiLink } from "@/lib/pos-orders";
+import { publicUpi } from "@/lib/services/public-docs";
+import { taxWords } from "@/lib/tax-system";
 import { PREF_COOKIES } from "@/components/pos/device-prefs";
 import { ReceiptOnPrinter } from "@/components/print/auto-print";
 import { chosenPrinter } from "@/lib/print/counter";
@@ -24,9 +28,10 @@ const IN_COPIES = ["Original for recipient", "Duplicate for transporter", "Tripl
  *  - `?paper=a4|thermal` forces a paper (`?format=a4|receipt`, the old route's, still works);
  *  - `?template=a4.saudi` / `?tid=12` previews a built-in / a company template (Settings › Print templates);
  *  - `?copies=1` prints one copy whatever the company's choice (the e-invoice PDF, services/zatca-pdf.ts);
+ *  - `?new=1` (an order just taken): the slips of Settings › POS settings — order bill, kitchen slip or both;
  *  - `?auto=1` (the counter printing after a bill): the desktop app closes the window once the receipt printed.
  */
-export default async function PrintDocPage({ params, searchParams }: { params: Promise<{ kind: string; id: string }>; searchParams: Promise<{ paper?: string; format?: string; auto?: string; template?: string; tid?: string; copies?: string }> }) {
+export default async function PrintDocPage({ params, searchParams }: { params: Promise<{ kind: string; id: string }>; searchParams: Promise<{ paper?: string; format?: string; auto?: string; template?: string; tid?: string; copies?: string; new?: string }> }) {
   const { kind, id } = await params;
   const sp = await searchParams;
   if (!isPrintSlug(kind) || !/^\d+$/.test(id)) notFound();
@@ -42,7 +47,12 @@ export default async function PrintDocPage({ params, searchParams }: { params: P
     // not billed yet: an open counter / kitchen order prints its token slip
     const order = await getSalesOrder(session, Number(id));
     if (!order) notFound();
-    return <T80Token order={order} businessName={b.name} timeZone={b.timeZone} darkness={businessDarkness(b.settings)} autoClose={autoClose} />;
+    const cfg = posOrdersOf(b.settings as Record<string, unknown>), slips = sp.new === "1" ? orderSlips(cfg) : { bill: true, kot: false };
+    const named = cfg.button !== "off";
+    const link = named && cfg.qr && taxWords(b).country === "IN"
+      ? upiLink({ upiId: await publicUpi(b.id, order.locationId), name: b.name, amount: Number(order.grandTotal) - Number(order.paidTotal), note: `Token ${order.tokenNo ?? order.id} ${order.docNo ?? ""}`.trim() }) : null;
+    return <T80Token order={order} businessName={b.name} timeZone={b.timeZone} darkness={businessDarkness(b.settings)} autoClose={autoClose}
+      heading={named ? cfg.heading : null} qr={link ? await QRCode.toDataURL(link, { margin: 0, errorCorrectionLevel: "M", width: 360 }) : null} slips={slips} kotItems={cfg.kotItems} />;
   }
   const paper: Paper = forced ?? (doc.kind === "pos_bill" ? "thermal" : "a4");
   const r = await resolvePrint(await getDb(), b, {

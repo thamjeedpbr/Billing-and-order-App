@@ -1,4 +1,6 @@
 import "server-only";
+import { dayStartOf, shopDay } from "@/lib/dates";
+import { shopDayOf } from "@/lib/shop-day";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
@@ -13,7 +15,6 @@ import { moneyAmount } from "@/lib/money-input";
 import { getAccountsForMethod } from "@/lib/payments/account-fit";
 import { branchRule } from "@/lib/payments/branch-accounts";
 import { fromAccounts, isAccountOf, ownsAccounts, REASONS, REASON_PERM, toAccounts, transferLine, type Reason, type TransferAccount } from "@/lib/payments/transfers";
-import { localDate } from "@/lib/reports/range";
 import { ensureDefaultLedgers } from "./accounts-reports";
 import { branchSetups } from "./branch-accounts";
 import { assertDayTakesTransfers, dayStatus } from "./day-lock";
@@ -227,8 +228,8 @@ export type TransferRow = { id: number; docNo: string; at: string; by: string; r
 
 /** A branch's transfers on a day; today also every one still on the way to or from it. */
 export async function branchTransfers(session: Session, b: number, date?: string): Promise<TransferRow[]> {
-  const db = await getDb(); const bid = session.business!.id, tz = TZ(session), today = localDate(tz), on = date ?? today;
-  const day = (c: string) => sql`(${sql.raw(c)} at time zone ${tz})::date = ${on}::date`;
+  const db = await getDb(); const bid = session.business!.id, days = shopDayOf(session.business), today = shopDay(new Date(), TZ(session), dayStartOf(session.business)), on = date ?? today;
+  const day = (c: string) => sql`${days.of(sql.raw(c))} = ${on}::date`;
   const rows = await db.execute<{ id: number; doc_no: string; at: string; by: string; reason: Reason; direction: "in" | "out"; note: string | null; total: string; location_id: number; to_location_id: number | null; from_branch: string | null; to_branch: string | null;
     confirmed_at: string | null; cancelled_at: string | null; ref: string | null; out_name: string | null; to_name: string | null; to_at: number | null; who: string | null }>(sql`
     select v.id, v.doc_no, v.voucher_date as at, trim(u.first_name || ' ' || coalesce(u.last_name, '')) as by, v.reason, v.direction, v.note, v.total, v.location_id, v.to_location_id, fl.name as from_branch, tl.name as to_branch,
@@ -276,7 +277,7 @@ export async function transferPage(session: Session, wanted: number | null) {
     openAccounts(db, bid),
     allowed.includes("share") ? db.select({ id: s.ledgers.id, name: s.ledgers.name }).from(s.ledgers).where(and(eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt), eq(s.ledgers.groupKey, "capital"), sql`lower(${s.ledgers.name}) <> 'capital'`)).orderBy(s.ledgers.name) : [],
     branchTransfers(session, branch.id),
-    dayStatus(db, bid, branch.id, localDate(TZ(session))),
+    dayStatus(db, bid, branch.id, shopDay(new Date(), TZ(session), dayStartOf(session.business))),
   ]);
   const shown = open.filter((a) => seesBalance(session, open, a, branch.id)).map((a) => a.id);
   const bal = await balancesOf(db, bid, shown);

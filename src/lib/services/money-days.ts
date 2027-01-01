@@ -8,7 +8,7 @@ import { logEvent } from "@/lib/db/log";
 import { AppError } from "@/lib/errors";
 import { can, ForbiddenError, type Session } from "@/lib/auth/session";
 import { allLocations, inMyLocations, payingBranch } from "@/lib/auth/locations";
-import { atLocalDate, localDay } from "@/lib/dates";
+import { atLocalDate, dayStartOf, shopDay } from "@/lib/dates";
 import { fmtDate } from "@/lib/format";
 import { branchRule } from "@/lib/payments/branch-accounts";
 import { checkDiff, dayLine, totalDiff, type DayCheck, type DayExpect, type DayKind, type DayLine, type DayStatus } from "@/lib/payments/money-day";
@@ -27,7 +27,9 @@ import { branchTransfers } from "./transfers";
  * a branch on the master's cash account too, where the account itself holds other branches' cash.
  */
 const need = (session: Session, key: string) => { if (!can(session, key)) throw new ForbiddenError(key); };
-const TZ = (session: Session) => session.business!.timeZone ?? "Asia/Kolkata";
+/** The shop's clock: its time zone and the hour its day starts (docs/43 §3.5). */
+type Clock = { tz: string; h: number };
+const TZ = (session: Session): Clock => ({ tz: session.business!.timeZone ?? "Asia/Kolkata", h: dayStartOf(session.business) });
 const SHORT = "sys:cash_short_excess";
 type Db = Pick<Tx, "select" | "execute">;
 type DayRow = typeof s.moneyDays.$inferSelect;
@@ -77,7 +79,7 @@ async function openingExpected(db: Db, bid: number, branchId: number, today: str
 }
 
 /** What the closing check compares: the drawer, and the day's receipts of every other way of paying that was used. */
-async function closingExpected(db: Db, bid: number, d: DayRow, tz: string): Promise<DayExpect[]> {
+async function closingExpected(db: Db, bid: number, d: DayRow, tz: Clock): Promise<DayExpect[]> {
   const drawer = await drawerOf(db, bid, Number(d.locationId));
   const out: DayExpect[] = [];
   if (drawer) out.push({ name: drawer.name, kind: "cash", cash: true, expected: new Decimal(d.openingCounted ?? 0).plus(await cashSince(db, bid, drawer, d.openedAt, d.openingPaymentId)).toFixed(2) });
@@ -92,10 +94,11 @@ async function closingExpected(db: Db, bid: number, d: DayRow, tz: string): Prom
   return [...out, ...rows.map((r) => ({ name: r.name, kind: r.kind, cash: false, expected: new Decimal(r.total).toFixed(2) }))];
 }
 
-/** The day on the business clock, as instants. */
-function span(day: string, tz: string) {
+/** The shop's day on the business clock, as instants. */
+function span(day: string, { tz, h }: Clock) {
+  const from = `T${String(h).padStart(2, "0")}:00`;
   const next = new Date(`${day}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 1);
-  return { start: atLocalDate(`${day}T00:00`, tz).toISOString(), end: atLocalDate(`${next.toISOString().slice(0, 10)}T00:00`, tz).toISOString() };
+  return { start: atLocalDate(`${day}${from}`, tz).toISOString(), end: atLocalDate(`${next.toISOString().slice(0, 10)}${from}`, tz).toISOString() };
 }
 
 async function lockBranch(tx: Tx, session: Session, branchId: number) {
@@ -123,7 +126,7 @@ export const startDaySchema = z.object({ locationId: z.coerce.number().int().pos
 export async function startDayTx(tx: Tx, session: Session, input: z.infer<typeof startDaySchema>) {
   need(session, "account.day_count");
   const bid = session.business!.id, tz = TZ(session), branch = await lockBranch(tx, session, input.locationId);
-  const at = await now(tx), day = localDay(at, tz);
+  const at = await now(tx), day = shopDay(at, tz.tz, tz.h);
   const [same] = await tx.select({ id: s.moneyDays.id }).from(s.moneyDays).where(and(eq(s.moneyDays.businessId, bid), eq(s.moneyDays.locationId, branch.id), eq(s.moneyDays.day, day)));
   if (same) throw new AppError(`${branch.name} is already started today`);
   const drawer = await drawerOf(tx, bid, Number(branch.id));
@@ -173,7 +176,7 @@ export async function closeDayTx(tx: Tx, session: Session, input: z.infer<typeof
   const cash = checks.find((c) => c.cash), drawer = cash ? await drawerOf(tx, bid, Number(branch.id)) : null;
   const diff = cash ? checkDiff(cash) : new Decimal(0);
   // closed after midnight: the difference still belongs to the day that was counted
-  const paidAt = localDay(at, tz) === d.day ? at : new Date(new Date(span(d.day, tz).end).getTime() - 1000);
+  const paidAt = shopDay(at, tz.tz, tz.h) === d.day ? at : new Date(new Date(span(d.day, tz).end).getTime() - 1000);
   const entry = drawer ? await postDifference(tx, session, Number(branch.id), drawer, diff, at, paidAt, `${diff.gt(0) ? "Extra cash" : "Cash short"} at closing: ${input.note}`) : null;
   await tx.update(s.moneyDays).set({ status: "closed", closedAt: at, closedBy: session.user.id, checks, denominations: input.denominations, note: bad ? input.note : null, closingPaymentId: entry, updatedAt: at }).where(eq(s.moneyDays.id, d.id));
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "money_day", entityId: d.id, action: "closed", changes: { day: d.day, branch: branch.name, difference: totalDiff(checks).toFixed(2) } });
@@ -210,7 +213,7 @@ const KIND = sql`case when p.ledger_key = ${SHORT} then 'diff' when v.reason = '
 const SIGNED = sql`case when p.direction = 'in' then p.amount else -p.amount end`;
 
 /** The day's money by branch, account and kind. */
-async function daySums(db: Db, bid: number, day: string, tz: string) {
+async function daySums(db: Db, bid: number, day: string, tz: Clock) {
   const { start, end } = span(day, tz);
   const rows = await db.execute<{ location_id: number | null; account_id: number | null; kind: DayKind; amount: string }>(sql`
     select p.location_id, p.account_id, ${KIND} as kind, sum(${SIGNED}) as amount from payments p left join money_vouchers v on v.id = p.voucher_id
@@ -219,7 +222,7 @@ async function daySums(db: Db, bid: number, day: string, tz: string) {
 }
 
 /** Every account and what it held when the day began. */
-async function accountsAt(db: Db, bid: number, day: string, tz: string) {
+async function accountsAt(db: Db, bid: number, day: string, tz: Clock) {
   const rows = await db.execute<{ id: number; name: string; location_id: number | null; gone: boolean; opening: string }>(sql`
     select a.id, a.name, a.location_id, (a.deleted_at is not null or a.is_closed) as gone,
            a.opening_balance + coalesce((select sum(${SIGNED}) from payments p where p.account_id = a.id and p.business_id = ${bid} and p.deleted_at is null and p.paid_at < ${span(day, tz).start}), 0) as opening
@@ -238,7 +241,7 @@ const byWho = async (db: Db, ids: Array<number | null>) => {
 const validDay = (v: string | null | undefined, today: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v) && v <= today ? v : today);
 
 /** Money dated on the day that was entered, or taken out, after it was counted and closed. */
-async function afterClosing(db: Db, bid: number, d: DayRow, tz: string) {
+async function afterClosing(db: Db, bid: number, d: DayRow, tz: Clock) {
   if (!d.closedAt) return null;
   const { start, end } = span(d.day, tz), t = d.closedAt.toISOString();
   const [r] = await db.execute<{ n: number; v: string }>(sql`
@@ -253,7 +256,7 @@ const canUse = (session: Session) => can(session, "account.day_view") || can(ses
 /** Everything the report and its steps show for one branch and day; null = the person has no branch. */
 export async function dayPage(session: Session, ask: { branch: number | null; date?: string | null }) {
   if (!canUse(session)) throw new ForbiddenError("account.day_view");
-  const db = await getDb(); const bid = session.business!.id, tz = TZ(session), today = localDay(new Date(), tz), day = validDay(ask.date, today);
+  const db = await getDb(); const bid = session.business!.id, tz = TZ(session), today = shopDay(new Date(), tz.tz, tz.h), day = validDay(ask.date, today);
   const branches = (await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt), eq(s.locations.isActive, true))).orderBy(s.locations.name, s.locations.id))
     .map((b) => ({ id: Number(b.id), name: b.name })).filter((b) => inMyLocations(session, b.id));
   const branch = branches.find((b) => b.id === ask.branch) ?? branches.find((b) => b.id === Number(payingBranch(session))) ?? branches[0];
@@ -333,7 +336,7 @@ function entryText(r: { direction: string; note: string | null; reason: string |
 export async function allBranchesDay(session: Session, date?: string | null) {
   need(session, "account.day_view");
   if (!allLocations(session)) throw new ForbiddenError("location.access_all");
-  const db = await getDb(); const bid = session.business!.id, tz = TZ(session), today = localDay(new Date(), tz), day = validDay(date, today), { end } = span(day, tz);
+  const db = await getDb(); const bid = session.business!.id, tz = TZ(session), today = shopDay(new Date(), tz.tz, tz.h), day = validDay(date, today), { end } = span(day, tz);
   const [locs, accounts, sums, days, [way]] = await Promise.all([
     db.select({ id: s.locations.id, name: s.locations.name, on: sql<boolean>`${s.locations.isActive} and ${s.locations.deletedAt} is null` }).from(s.locations).where(eq(s.locations.businessId, bid)).orderBy(s.locations.name, s.locations.id),
     accountsAt(db, bid, day, tz), daySums(db, bid, day, tz),

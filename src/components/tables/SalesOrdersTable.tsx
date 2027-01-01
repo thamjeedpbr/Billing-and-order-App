@@ -49,7 +49,7 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
     // one status column: the order's own state; kitchen and hand-over on hover, "to deliver" said when it is the next step
     { key: "status", label: "Status", mobile: "badge", render: (r) => {
       const more = [r.kitchenStatus && r.kitchenStatus !== orderStatus(r) ? `kitchen: ${r.kitchenStatus}` : null,
-        r.deliveryStatus === "delivered" ? "delivered" : r.canDeliver ? "to deliver" : r.status === "cancelled" ? null : isSale(r) || r.status === "invoiced" ? "cutting" : "unbilled"].filter(Boolean).join(" · ");
+        r.deliveryStatus === "delivered" ? "delivered" : r.canDeliver ? "to deliver" : r.status === "cancelled" ? null : isSale(r) || r.status === "invoiced" ? "preparing" : "unbilled"].filter(Boolean).join(" · ");
       return (<span className="flex items-center gap-1.5 whitespace-nowrap" title={more || undefined}>
         <Badge tone={statusTone(r)}>{orderStatus(r)}</Badge>
         {r.canDeliver && r.deliveryStatus !== "delivered" && <span className="text-[12.5px] font-medium text-accent">to deliver</span>}

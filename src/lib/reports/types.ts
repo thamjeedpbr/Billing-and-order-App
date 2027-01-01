@@ -105,6 +105,8 @@ export type ReportFilters = {
   params: Record<string, string>;
   /** Business time zone (window bounds and daily grouping). */
   tz: string;
+  /** The hour the shop's day starts (Settings › POS settings); absent or 0 = midnight. Tax returns and account books keep the calendar. */
+  dayStart?: number;
   sort: string;
   /** Chosen `ReportDef.views` value (the first view when the report has several), "" otherwise. */
   view: string;

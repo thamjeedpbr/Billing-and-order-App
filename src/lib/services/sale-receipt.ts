@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
@@ -85,11 +85,13 @@ export async function saleReceiptFromDoc(session: Session, saleId: number, locat
 /** Queue a final sale's receipt on a network printer of its shop (print job kind "bill"): as text, or the `picture` the counter drew (lib/print/picture.ts). */
 export async function queueSaleReceiptTx(tx: Tx, session: Session, input: { id: number; printerId: number; picture?: Band[] }) {
   const bid = session.business!.id;
-  const [d] = await tx.select({ id: s.documents.id, status: s.documents.status, locationId: s.documents.locationId, createdBy: s.documents.createdBy }).from(s.documents)
-    .where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
+  const [d] = await tx.select({ id: s.documents.id, status: s.documents.status, locationId: s.documents.locationId, createdBy: s.documents.createdBy, type: s.documents.type }).from(s.documents)
+    .where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), inArray(s.documents.type, ["sale", "sales_order"])));
+  // an order not billed yet: its order bill and kitchen slip, as the counter drew them (docs/43)
+  const order = d?.type === "sales_order";
   const otherShop = d?.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId);
-  if (!d || otherShop || (!can(session, "sale.view_all") && d.createdBy !== session.user.id)) throw new AppError("Invoice not found");
-  if (d.status !== "final") throw new AppError("Only a billed invoice can be printed");
+  if (!d || otherShop || (!order && !can(session, "sale.view_all") && d.createdBy !== session.user.id)) throw new AppError("Invoice not found");
+  if (order ? d.status === "cancelled" || !input.picture : d.status !== "final") throw new AppError(order ? "This order can't be printed here" : "Only a billed invoice can be printed");
   const [p] = await tx.select({ id: s.printers.id, locationId: s.printers.locationId, isActive: s.printers.isActive, connection: s.printers.connection, profile: s.printers.profile, chars: s.printers.charsPerLine }).from(s.printers)
     .where(and(eq(s.printers.id, input.printerId), eq(s.printers.businessId, bid)));
   if (!p || !p.isActive) throw new AppError("Printer not found", "printerId");

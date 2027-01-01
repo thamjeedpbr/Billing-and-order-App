@@ -19,7 +19,7 @@ export function FixPaymentButton({ fix, type, methods, accounts, sym }: { fix: F
   </>);
 }
 
-function FixPaymentModal({ fix, type, methods, accounts, sym, onClose }: { fix: FixablePayment; type: "sale" | "purchase"; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
+export function FixPaymentModal({ fix, type, methods, accounts, sym, onClose, onSaved, top }: { /** opened over a counter sheet */ top?: boolean; /** instead of reloading the page */ onSaved?: () => void; fix: FixablePayment; type: "sale" | "purchase"; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
   const router = useRouter(); const [pending, start] = useTransition();
   const real = methods.filter((m) => m.kind !== "credit");
   const [methodId, setMethodId] = useState(fix.methodId); const [accountId, setAccountId] = useState<number | null>(fix.accountId);
@@ -34,10 +34,10 @@ function FixPaymentModal({ fix, type, methods, accounts, sym, onClose }: { fix: 
     const r = await (type === "sale" ? correctSalePayment : correctPurchasePayment)({ documentId: fix.documentId, paymentId: fix.paymentId, amount, paymentMethodId: methodId, accountId, referenceNo: referenceNo || null, reason });
     if (!r.ok) { setErr(Object.values(r.error.fieldErrors ?? {})[0]?.[0] ?? r.error.message); return; }
     toast(`${r.data.adjusted ? "Payment corrected with entries dated today" : "Payment corrected"}${Number(r.data.due) > 0.005 ? ` — ${fmt(r.data.due, sym)} due` : ""}`);
-    onClose(); router.refresh();
+    onClose(); if (onSaved) onSaved(); else router.refresh();
   });
   return (
-    <Modal title="Fix payment" onClose={onClose}>
+    <Modal title="Fix payment" onClose={onClose} top={top}>
       <div className="flex flex-col gap-3 text-left text-[14px] text-ink">
         <Field label="Paid by"><div className="flex flex-wrap gap-1.5">{real.map((m) => <Choice key={m.id} on={m.id === methodId} onClick={() => { setMethodId(m.id); setAccountId(m.id === fix.methodId ? fix.accountId : accountFor(m, accounts)); }}>{m.name}</Choice>)}</div></Field>
         <Field label={type === "sale" ? "Into account" : "From account"}>

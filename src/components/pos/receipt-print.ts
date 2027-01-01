@@ -5,7 +5,7 @@ import { isAndroidApp, isDesktopApp } from "@/lib/desktop";
 import { openSalePrint } from "@/lib/print-sale";
 import { receiptRoute, type CounterPrinter } from "@/lib/print/counter";
 import type { Band } from "@/lib/print/picture";
-import { drawReceipt } from "@/lib/print/receipt-picture";
+import { drawReceipts } from "@/lib/print/receipt-picture";
 import { printPicture } from "./counter-print";
 
 /**
@@ -40,27 +40,32 @@ const OVERLAY_ID = "receipt-preview";
  * `preview` (device-prefs `preview`, "Show print preview"): the receipt is shown first and prints on a tap on Print —
  * in the desktop app its window waits (`?preview=1`), in a browser it opens over the counter in a panel.
  */
-export function printReceipt(id: number, blockedMessage: string, o: { preview?: boolean; printer?: CounterPrinter | null; onClose?: () => void } = {}) {
+export function printReceipt(id: number, blockedMessage: string, o: { preview?: boolean; printer?: CounterPrinter | null; onClose?: () => void; /** an order just taken: the slips chosen in Settings › POS settings */ newOrder?: boolean } = {}) {
+  const what: Slip = { id, newOrder: o.newOrder };
   const printer = o.printer ?? null;
   const route = receiptRoute({ desktopApp: isDesktopApp(), androidApp: isAndroidApp(), printer });
   if (route === "none") return;
-  if (route === "desktop") { if (!openSalePrint(id, "receipt", false, true, o.preview)) toast(blockedMessage, "info"); return; }
+  if (route === "desktop") { if (!openSalePrint(id, "receipt", false, true, o.preview, o.newOrder)) toast(blockedMessage, "info"); return; }
   document.getElementById(FRAME_ID)?.remove();
-  if (o.preview) return showPreview(id, route === "network" ? printer : null, o.onClose);
-  if (route === "network") return void sendToPrinter(id, printer!);
-  printInFrame(id);
+  if (o.preview) return showPreview(what, route === "network" ? printer : null, o.onClose);
+  if (route === "network") return void sendToPrinter(what, printer!);
+  printInFrame(what);
 }
 
 /** Print on a tap on the "done" screen: this counter's printer when one is chosen, else the receipt in its own window. */
 export function printAgain(id: number, printer: CounterPrinter | null) {
-  if (receiptRoute({ desktopApp: isDesktopApp(), androidApp: isAndroidApp(), printer }) === "network") { toast(`Sent to ${printer!.name}`); return void sendToPrinter(id, printer!); }
+  if (receiptRoute({ desktopApp: isDesktopApp(), androidApp: isAndroidApp(), printer }) === "network") { toast(`Sent to ${printer!.name}`); return void sendToPrinter({ id }, printer!); }
   window.open(`/print/doc/sale/${id}`, "_blank", "width=420,height=700");
 }
 
+/** What to print: a bill, or an order (its order bill; with `newOrder` every slip the shop chose). */
+type Slip = { id: number; newOrder?: boolean };
+const slipUrl = (w: Slip, wait = false) => `/print/doc/sale/${w.id}${[wait ? "preview=1" : "", w.newOrder ? "new=1" : ""].filter(Boolean).reduce((q, x) => `${q}${q ? "&" : "?"}${x}`, "")}`;
+
 /** The browser's print dialog, from a hidden frame. */
-function printInFrame(id: number) {
+function printInFrame(what: Slip) {
   document.getElementById(FRAME_ID)?.remove();
-  const f = hiddenFrame(`/print/doc/sale/${id}`);
+  const f = hiddenFrame(slipUrl(what));
   f.id = FRAME_ID;
   f.style.width = f.style.height = "0";
   document.body.appendChild(f);
@@ -78,7 +83,7 @@ function hiddenFrame(src: string) {
 
 // ---- the network printer ----
 /** A receipt that did not print, with what is needed to try again (CounterPrinter.tsx NotPrintedAlert shows it). */
-export type NotPrinted = { id: number; printer: string; reason: string; maybe: boolean; retry: () => void };
+export type NotPrinted = { what: Slip; printer: string; reason: string; maybe: boolean; retry: () => void };
 let current: NotPrinted | null = null;
 const listeners = new Set<() => void>();
 const setNotPrinted = (v: NotPrinted | null) => { current = v; listeners.forEach((f) => f()); };
@@ -86,38 +91,41 @@ export const notPrinted = () => current;
 export const subscribeNotPrinted = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 export const closeNotPrinted = () => setNotPrinted(null);
 export const retryNotPrinted = () => { const c = current; setNotPrinted(null); c?.retry(); };
-export const printHereInstead = () => { const c = current; setNotPrinted(null); if (c) printInFrame(c.id); };
+export const printHereInstead = () => { const c = current; setNotPrinted(null); if (c) printInFrame(c.what); };
 
-async function deliver(id: number, printer: CounterPrinter, picture: Band[]) {
-  const r = await printPicture(id, printer, picture);
-  if (!r.ok) setNotPrinted({ id, printer: printer.name, reason: r.reason, maybe: r.maybe, retry: () => void deliver(id, printer, picture) });
+/** One slip after the other; when one doesn't print the rest wait, so trying again never repeats what came out. */
+async function deliver(what: Slip, printer: CounterPrinter, pictures: Band[][]) {
+  for (const [i, picture] of pictures.entries()) {
+    const r = await printPicture(what.id, printer, picture);
+    if (!r.ok) return setNotPrinted({ what, printer: printer.name, reason: r.reason, maybe: r.maybe, retry: () => void deliver(what, printer, pictures.slice(i)) });
+  }
 }
 /** It can't be drawn here (an old browser, a very long bill): the print dialog — never a receipt with "?" for Arabic. */
 const CANT_DRAW = "This receipt can't be drawn for this printer here.";
-function cantDraw(id: number, printer: CounterPrinter, e: unknown) {
+function cantDraw(what: Slip, printer: CounterPrinter, e: unknown) {
   console.error("receipt picture", e);
-  if (isAndroidApp()) setNotPrinted({ id, printer: printer.name, reason: CANT_DRAW, maybe: false, retry: () => void sendToPrinter(id, printer) });
-  else printInFrame(id);
+  if (isAndroidApp()) setNotPrinted({ what, printer: printer.name, reason: CANT_DRAW, maybe: false, retry: () => void sendToPrinter(what, printer) });
+  else printInFrame(what);
 }
-async function sendToPrinter(id: number, printer: CounterPrinter) {
+async function sendToPrinter(what: Slip, printer: CounterPrinter) {
   // off the screen but with a real size: the receipt is measured in it. `?preview=1`: the page must not print itself
-  const f = hiddenFrame(`/print/doc/sale/${id}?preview=1`);
+  const f = hiddenFrame(slipUrl(what, true));
   f.style.cssText = "position:fixed;left:-2000px;top:0;width:900px;height:1200px;border:0";
-  let picture: Band[];
+  let pictures: Band[][];
   try {
     await new Promise<void>((ok, no) => {
       const t = setTimeout(() => no(new Error("The receipt took too long to open")), 20_000);
       f.onload = () => { clearTimeout(t); ok(); };
       document.body.appendChild(f);
     });
-    picture = await drawReceipt(f.contentDocument!, printer.paperWidthMm);
-  } catch (e) { return cantDraw(id, printer, e); } finally { f.remove(); }
-  await deliver(id, printer, picture);
+    pictures = await drawReceipts(f.contentDocument!, printer.paperWidthMm);
+  } catch (e) { return cantDraw(what, printer, e); } finally { f.remove(); }
+  await deliver(what, printer, pictures);
 }
 
 /** Browser preview: the receipt in a panel over the counter, with Print (Enter) and Close (Esc). Built by hand — it is
  * opened from a plain function after the bill is saved, not from a component. */
-function showPreview(id: number, printer: CounterPrinter | null, onClose?: () => void) {
+function showPreview(what: Slip, printer: CounterPrinter | null, onClose?: () => void) {
   document.getElementById(OVERLAY_ID)?.remove();
   const back = document.createElement("div");
   back.id = OVERLAY_ID;
@@ -129,7 +137,7 @@ function showPreview(id: number, printer: CounterPrinter | null, onClose?: () =>
   panel.style.cssText = "background:#fff;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.25);width:min(440px,100%);height:min(760px,100%);display:flex;flex-direction:column;overflow:hidden";
   const frame = document.createElement("iframe");
   frame.title = "Receipt";
-  frame.src = `/print/doc/sale/${id}?preview=1`;
+  frame.src = slipUrl(what, true);
   frame.style.cssText = "flex:1;width:100%;border:0;background:#f1f5f9";
   const bar = document.createElement("div");
   bar.style.cssText = "display:flex;gap:8px;padding:10px;border-top:1px solid #e2e8f0";
@@ -153,7 +161,7 @@ function showPreview(id: number, printer: CounterPrinter | null, onClose?: () =>
     if (!w || print.disabled) return;
     if (printer) {
       print.disabled = true; // one tap, one receipt
-      void drawReceipt(frame.contentDocument!, printer.paperWidthMm).then((picture) => { done(); return deliver(id, printer, picture); }, (e) => { done(); cantDraw(id, printer, e); });
+      void drawReceipts(frame.contentDocument!, printer.paperWidthMm).then((pictures) => { done(); return deliver(what, printer, pictures); }, (e) => { done(); cantDraw(what, printer, e); });
       return;
     }
     w.addEventListener("afterprint", done, { once: true }); w.focus(); w.print();

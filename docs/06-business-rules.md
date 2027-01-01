@@ -221,6 +221,10 @@ for each output o (primary + by-products):
 - A calendar day (`YYYY-MM-DD`, a `date` column) prints as it is in every zone. "Today", ranges and dates typed on forms
   already use the business clock (`lib/dates.ts`).
 
+### 18a. The shop's day (docs/43 §3.5)
+- `businesses.settings.day_start` (hour 0 to 11, 0 = midnight, `dayStartOf`): a bill made before that hour counts in the day before.
+- Use `lib/shop-day.ts` in SQL (`shopDaysWhere`, `shopDayOf`), `dayDate` / `dayClock` / `dayBegins` / `window` in reports (`f.dayStart`), `shopDay` / `presetRange` in code. Never write `at time zone` by hand for "today": `tests/shop-day.test.ts` lists the files that keep the calendar date, with the reason.
+- **Calendar date:** the date on a bill, bill numbers, tax returns and e-invoices, account books, month lock, investor accounts, days overdue. **Shop's day:** everything that says today, yesterday, this week or this month about selling, paying, expenses and the kitchen, and token numbers.
 
 ## 19. Currency signs (`src/lib/format.ts`, `src/lib/currency-signs.ts`)
 - The symbol is the business's own (`businesses.currency_symbol`, filled from its country, editable in Settings ›

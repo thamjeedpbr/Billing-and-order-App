@@ -1,4 +1,5 @@
 "use server";
+import { shopDaysWhere } from "@/lib/shop-day";
 import { splitField } from "@/lib/payments/split";
 import { revalidatePath } from "next/cache";
 import { and, desc, eq, ilike, inArray, isNull, or, sql, asc } from "drizzle-orm";
@@ -297,7 +298,7 @@ function purchaseListWhere(session: Session, q: PurchaseListQuery, items = false
   if (q.status && q.status !== "all") conds.push(q.status === "open" ? inArray(s.documents.status, ["ordered", "partially_received"]) : eq(s.documents.status, q.status));
   if (q.payment && q.payment !== "all") conds.push(eq(s.documents.paymentStatus, q.payment));
   if (q.contactId) conds.push(eq(s.documents.contactId, q.contactId));
-  if (q.from) conds.push(sql`${s.documents.docDate} >= ${q.from}::date`); if (q.to) conds.push(sql`${s.documents.docDate} < (${q.to}::date + 1)`);
+  if (q.from || q.to) conds.push(shopDaysWhere(session.business, sql`${s.documents.docDate}`, q.from, q.to));
   if (!can(session, "location.access_all")) conds.push(inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]));
   if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.documents.referenceNo, `%${q.search}%`), ilike(s.contacts.displayName, `%${q.search}%`),
     ...(items ? [ilike(s.products.name, `%${q.search}%`), ilike(s.documentLines.description, `%${q.search}%`)] : []))!);

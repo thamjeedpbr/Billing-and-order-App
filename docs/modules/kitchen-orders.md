@@ -567,3 +567,9 @@ Table floor map & merge/split bills, reservations/bookings, waiter assignment wi
 | `products.preparation_time_in_minutes` | `products.preparation_time_minutes` |
 | Kitchen screen polling `refreshOrdersList` | SSE stream + `kitchen_tickets` |
 | "Mark as cooked" / "Mark as served" | `updateLineStatus` transitions `preparing/ready/served` |
+
+## Orders on the POS (built 2027-01-01, docs/43)
+- The ORDER button, order bill, kitchen slip at the counter, and the Weigh rule are in Settings › POS settings, for both POS screens. With "This counter" the slip prints after the order bill and the station's own printer stays quiet for POS orders; orders from the website, QR menu and phones still print there.
+- READY on an order card closes the kitchen's part at the weight ordered. An item sold by weight shows WEIGH instead.
+- Tokens, and the token display, restart when the shop's day starts, not at midnight.
+- Nothing on the screens says "cutting" any more: the app is for every kind of shop.

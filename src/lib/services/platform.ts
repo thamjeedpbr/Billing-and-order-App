@@ -471,7 +471,7 @@ export const createBusinessAdmin = superAction({
         // the control database's record: name, subdomain, setup — the business's own rows live in its database
         // an offline company's registered details (docs/39 §12.6): its PCs build the business from them ("Confirm and start")
         const registered = input.dataSetup === "offline" ? { v: 1, shopName: input.shopName, address: null, phone: null, state: input.state || null, stateCode: input.stateCode || null, ownerName: input.ownerName, ownerEmail: input.ownerEmail } : undefined;
-        const [b] = await tx.insert(s.businesses).values({ name: input.businessName, subdomain: input.subdomain, ...newBusinessFields(country), shopType: input.shopType, settings: { setup: input.dataSetup === "offline" ? "offline_hub" : "cloud", ...(registered ? { registered } : {}) } }).returning();
+        const [b] = await tx.insert(s.businesses).values({ name: input.businessName, subdomain: input.subdomain, ...newBusinessFields(country), shopType: input.shopType, settings: { pos: { require_register: true }, setup: input.dataSetup === "offline" ? "offline_hub" : "cloud", ...(registered ? { registered } : {}) } }).returning();
         if (plan) {
           // trial when asked and the plan has one; otherwise paid until today — the first payment extends it
           const trial = input.trial && plan.trialDays > 0;

@@ -4,6 +4,7 @@ import { seesAllBranches } from "@/lib/auth/locations";
 import { taxSystemOf, taxWords } from "@/lib/tax-system";
 import { str, num, type SPRec } from "@/lib/list-params";
 import { resolveRange } from "./range";
+import { dayStartOf } from "@/lib/dates";
 import type { ReportDef, ReportFilters, ReportResult, ParamDef } from "./types";
 import { sortRows, sumRows } from "./format";
 import { redactReport } from "@/lib/mcp/redact";
@@ -27,6 +28,9 @@ export function isDated(r: ReportDef, view: string) {
   return r.dated !== false && !r.views?.find((v) => v.value === view)?.undated;
 }
 
+/** Counted by the calendar whatever hour the shop's day starts: tax returns, and the two that must agree with the account books. */
+export const keepsCalendar = (r: ReportDef) => r.group === "tax" || r.group === "investments" || r.slug === "account-book";
+
 /** URL → filters. Unknown params are dropped; a location outside the user's scope is ignored. */
 export function readFilters(session: Session, r: ReportDef, sp: SPRec, params: ParamDef[]): ReportFilters {
   const b = session.business!;
@@ -36,14 +40,15 @@ export function readFilters(session: Session, r: ReportDef, sp: SPRec, params: P
   const p: Record<string, string> = {};
   const views = reportFor(session, r).views ?? [];
   const view = views.find((v) => v.value === str(sp, "view"))?.value ?? views[0]?.value ?? "";
-  const range = !isDated(r, view) ? { from: "", to: "", range: "all" as const } : resolveRange(sp, tz, b.fyStartMonth ?? 4, r.defaultRange ?? "month");
+  const dayStart = keepsCalendar(r) ? 0 : dayStartOf(b);
+  const range = !isDated(r, view) ? { from: "", to: "", range: "all" as const } : resolveRange(sp, tz, b.fyStartMonth ?? 4, r.defaultRange ?? "month", dayStart);
   const q = views.find((v) => v.value === view)?.search ? str(sp, "q").trim().slice(0, 100) : "";
   for (const d of params) {
     if (d.views && !d.views.includes(view)) continue;
     const v = str(sp, d.key);
     if (v && d.options.some((o) => o.value === v)) p[d.key] = v; else if (d.default && !v) p[d.key] = d.default;
   }
-  return { ...range, view, q, locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: p, tz, sort: str(sp, "sort") };
+  return { ...range, view, q, locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: p, tz, dayStart, sort: str(sp, "sort") };
 }
 
 export async function runReport(session: Session, r: ReportDef, f: ReportFilters): Promise<ReportResult> {

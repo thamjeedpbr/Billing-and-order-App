@@ -63,6 +63,8 @@ export type BillDiscount = {
 
 export type Done = {
   id: number; docNo: string | null; change: string; total: string; tokenNo?: string | null; isOrder?: boolean;
+  /** Order now, pay later (Settings › POS settings): nothing more to do on this screen; the order is on ORDERS. */
+  quick?: boolean;
   /** Left to pay on the bill (on account / part paid); absent or 0 = paid in full. */
   due?: string;
   /** Billed order that can be handed over from the receipt popup. */

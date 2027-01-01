@@ -9,7 +9,7 @@ import { DocLinesTable } from "@/components/tables/DocLinesTable";
 import { paymentOptions } from "@/lib/services/purchase-options";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
-import { presetRange } from "@/lib/dates";
+import { dayStartOf, presetRange } from "@/lib/dates";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
 
 const STATUS_OPTS = [{ value: "all", label: "All bills" }, { value: "draft", label: "Drafts" }, { value: "cancelled", label: "Cancelled", tone: "red" as const }];
@@ -25,7 +25,7 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
   const range = str(sp, "range", "all"), more = str(sp, "more") === "1";
   const view = str(sp, "view", "orders") === "items" ? "items" : "orders"; // order wise (default) or item wise
   // A preset range is turned into dates on the shop's clock here; "Pick dates" (or old links with from/to) use the dates as given.
-  const preset = presetRange(range, session.business!.timeZone);
+  const preset = presetRange(range, session.business!.timeZone, dayStartOf(session.business));
   const activeRange = preset ? range : range === "custom" || from || to ? "custom" : "all";
   const params = { search: q, status, payment, sort, from: preset?.from ?? from, to: preset?.to ?? to };
   const link = linker("/sales", { q, status, payment, sort, from, to, view, range, more: more ? "1" : "" }, { status: "all", payment: "all", sort: "-id", view: "orders", range: "all" });

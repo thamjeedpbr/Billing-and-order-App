@@ -71,7 +71,7 @@ export function LookCard({ f, set, res, canManage }: { f: StoreSettings; set: (p
         <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">Products on a phone</span>{choose("cards", [["grid", "Two a row"], ["list", "List"]])}</div>
       </div>
       <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr]">
-        <Field label={`Title on Google (${f.seoTitle.length}/70)`} error={err("seoTitle")} hint="Empty: the shop name and the line under it"><Input value={f.seoTitle} onChange={(e) => set({ seoTitle: e.target.value })} maxLength={70} placeholder="e.g. Fresh chicken & fish delivered in Kakkanad" /></Field>
+        <Field label={`Title on Google (${f.seoTitle.length}/70)`} error={err("seoTitle")} hint="Empty: the shop name and the line under it"><Input value={f.seoTitle} onChange={(e) => set({ seoTitle: e.target.value })} maxLength={70} placeholder="e.g. Groceries delivered in Kakkanad" /></Field>
         <Field label={`Description on Google and WhatsApp previews (${f.seoDescription.length}/170)`} error={err("seoDescription")}><Input value={f.seoDescription} onChange={(e) => set({ seoDescription: e.target.value })} maxLength={170} placeholder="One or two sentences about the shop" /></Field>
       </div>
       <div className="grid gap-3 sm:grid-cols-4">

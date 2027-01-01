@@ -11,6 +11,7 @@ import { ReportToolbar, ReportViewTabs } from "@/components/reports/ReportToolba
 import { ReportSheet } from "@/components/reports/ReportTable";
 import { ReportPdfButton } from "@/components/reports/ReportPdfButton";
 import { ReportPanelView } from "@/components/reports/ReportPanelView";
+import { dayStartNote } from "@/lib/dates";
 import { fmtDate } from "@/lib/format";
 import { linker, type SPRec } from "@/lib/list-params";
 
@@ -52,7 +53,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       <PageHeader title={report.title} desc={report.description}
         // investment reports are opened from Investments (its menu and dashboard): back goes there when they may open it
         back={report.group === "investments" && can(session, "investments.dashboard") ? { href: "/investments", label: "Investments" } : undefined}
-        badge={<span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-[13.5px] font-medium ${dated ? "bg-brand-soft text-brand" : "bg-[#e9edf3] text-ink-soft"}`}>{period}</span>}
+        badge={<span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-[13.5px] font-medium ${dated ? "bg-brand-soft text-brand" : "bg-[#e9edf3] text-ink-soft"}`}>{period}{dated && !report.subtitle && f.dayStart ? ` · ${dayStartNote(f.dayStart)}` : ""}</span>}
         actions={<>
           <Keyed k="P" label="print"><LinkButton href={`/print/reports/${slug}${q}`} target="_blank" prefetch={false} hotkey="P">Print</LinkButton></Keyed>
           {canExport && <Keyed k="X" label="export CSV"><LinkButton href={`/reports/${slug}/export${q}`} prefetch={false} hotkey="X">Export CSV</LinkButton></Keyed>}

@@ -34,7 +34,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
           <Select name="stock" defaultValue={stock} className="!w-36" aria-label="Stock"><option value="">Any stock</option><option value="low">Low stock</option><option value="out">Out of stock</option></Select>
           <Button type="submit" variant="secondary">Find</Button>{(q || category || stock) && <LinkButton href={link({ q: "", category: "", stock: "" })} variant="ghost">Clear</LinkButton>}</form>
         <span className="ml-auto" />
-        <Segmented value={flag} href={(v) => link({ flag: v })} options={[{ value: "", label: "All items" }, ...(session.business!.enabledModules?.kitchen || flag === "kitchen" ? [{ value: "kitchen", label: "✂ Kitchen", tone: "amber" as const }] : []), { value: "weight", label: "⚖ Weighed", tone: "blue" }]} />
+        <Segmented value={flag} href={(v) => link({ flag: v })} options={[{ value: "", label: "All items" }, ...(session.business!.enabledModules?.kitchen || flag === "kitchen" ? [{ value: "kitchen", label: "Kitchen", tone: "amber" as const }] : []), { value: "weight", label: "⚖ Weighed", tone: "blue" }]} />
         <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "active", label: "Active", tone: "green" }, { value: "inactive", label: "Inactive", tone: "red" }, { value: "all", label: "All" }]} />
         {can(session, "product.edit_prices") && <LinkButton href="/inventory/prices" variant="secondary">Price update</LinkButton>}
         {can(session, "product.print_labels") && <LinkButton href="/products/labels" variant="secondary">Labels</LinkButton>}

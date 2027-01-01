@@ -126,7 +126,7 @@ export function SimpleCatalog({
                     <span className="text-[13px] font-normal text-ink-soft max-sm:text-[12px]">/{i.unit}</span>
                   </span>
                   <span className="min-h-[18px] text-[12px] font-semibold text-ink-soft max-sm:text-[11.5px]">
-                    {out ? <span className="rounded-full bg-stop-soft px-2 py-0.5 text-stop">{t("Out")}</span> : vs.length ? t("{n} kinds", { n: vs.length + 1 }) : i.requiresProcessing ? t("✂ cut") : ""}
+                    {out ? <span className="rounded-full bg-stop-soft px-2 py-0.5 text-stop">{t("Out")}</span> : vs.length ? t("{n} kinds", { n: vs.length + 1 }) : i.requiresProcessing ? t("kitchen") : ""}
                   </span>
                 </div>
               </div>

@@ -1,6 +1,6 @@
 # 17 — Implementation status
 
-Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-31**.
+Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2027-01-01**.
 
 Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Workers + Supabase Mumbai, Hyperdrive `billing-db`). Demo logins: `pnpm db:seed:users` → `owner@demo.local` … `viewer@demo.local` / `Demo@12345`.
 
@@ -842,3 +842,11 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Fixed with it: using the same deposit twice on one bill failed (`applyDeposits`).
 - `services/bill-edit-state.ts`: what locks a repair / rental bill, shared by both pages.
 - No migration, no new permission. Tests: `tests/rental-edit-bill.test.ts`.
+
+## Orders on the POS, register first, the shop's day — 2027-01-01 — docs/43
+- Both POS screens: ORDER without payment, order bill with the shop's heading and a QR to pay, kitchen slip after it, Ready / Pay / Completed with colours, a SALES list with reprint, change payment, edit and return.
+- Settings › POS settings holds every choice. *Open the cash register before billing* moved there, covers orders too, and is on for new companies; opening can take the Cash in hand balance.
+- *The day starts at*: lists, dashboard, reports, Daily money report, tokens and MCP periods follow it; tax and account books don't.
+- The sales and purchase lists' From / To were UTC days; they are now the shop's own days.
+- "Cutting" and the chicken picture are gone from the screens.
+- No migration, no new permission. Tests: `tests/pos-orders.test.ts`, `tests/pos-orders-db.test.ts`, `tests/shop-day.test.ts`.

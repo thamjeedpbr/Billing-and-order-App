@@ -7,7 +7,7 @@ import Decimal from "decimal.js";
 import { saveSale, loadDraftAction, deleteDraftAction, posItemsAction, getParkedSalesAction } from "@/lib/services/sales";
 import { createSalesOrder, invoiceFromOrder, getPendingOrdersAction, cancelOrder, deliverOrder } from "@/lib/services/sales-orders";
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
-import { Badge, Kbd, Select } from "@/components/ui";
+import { Kbd, Select } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { ScreensMenu } from "./ScreensMenu";
 import { findSerialForSale, unitsForSaleAction } from "@/lib/services/serial-actions";
@@ -16,7 +16,13 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal as PaySheet } from "@/components/payments/CollectPaymentModal";
 import { useConfirm } from "@/components/ui/useConfirm";
-import { isBilled, isKitchenDone } from "@/lib/orders";
+import { counterState, isBilled, isKitchenDone } from "@/lib/orders";
+import { markOrderReady } from "@/lib/services/order-actions";
+import { DEFAULT_POS_ORDERS, orderSlips, type OrderCan, type PosOrders } from "@/lib/pos-orders";
+import { PosSales } from "./PosSales";
+import { ORDER_LOOK } from "./order-look";
+import { SimpleWeighSheet } from "./simple/SimpleWeighSheet";
+import { SimpleCloseRegister, SimpleOpenRegister, SimpleRegisterReport } from "./simple/SimpleRegisterSheet";
 import type { LiveChannel } from "@/lib/live";
 import { KitchenPrintAlert } from "@/components/print/KitchenPrintAlert";
 import { Sheet } from "./Sheet";
@@ -74,7 +80,10 @@ export function PosScreen({
   prefs = resolvePrefs(() => undefined, null, null, uiMode === "simple"),
   dict = null,
   counterPrinter,
+  posOrders = DEFAULT_POS_ORDERS,
 }: {
+  /** Settings › POS settings (docs/43): the ORDER button, what prints, the Weigh button. */
+  posOrders?: PosOrders;
   /** "Printer for this counter": the network printers to pick from and the one chosen on this device. */
   counterPrinter: CounterPrinterProps;
   /** Language, text size, sounds, spoken total for this device (docs/22 §4.5). */
@@ -90,7 +99,7 @@ export function PosScreen({
   /** Sales agents who can earn the commission on a bill (modules/commissions.md); empty = the cashier earns. */
   agents?: Array<{ id: number; name: string }>;
   /** `openedBy`: first name of the cashier who opened it — the top band says "Register open, Cathy". */
-  register: { id: number; openedAt: string; opening: string; cash: string; sales: number; openedBy?: string | null } | null;
+  register: { id: number; openedAt: string; opening: string; cash: string; sales: number; openedBy?: string | null; /** opened on an earlier shop day and never closed */ stale?: boolean } | null;
   requireRegister: boolean;
   /** Live-update channel for this location (lib/live.ts). */
   liveTopic: LiveChannel;
@@ -109,7 +118,8 @@ export function PosScreen({
   sym: string;
   can: { discount: boolean; editPrice: boolean; /** sale.choose_batch */ chooseBatch?: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; paySupplier?: boolean; payStaff?: boolean; refund?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; /** purchase.attach_bill */ attachBill?: boolean; makeStock?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean;
     /** sales_order.create — Send / Book order */ sendOrder?: boolean; /** sales_order.confirm — Hand over */ deliver?: boolean;
-    /** cancel an unbilled order (sales_order.cancel / kitchen.cancel_sent) and a billed one (sale.cancel) */ cancelOrder?: boolean; cancelSale?: boolean; /** sale.print / pos.reprint */ print?: boolean };
+    /** cancel an unbilled order (sales_order.cancel / kitchen.cancel_sent) and a billed one (sale.cancel) */ cancelOrder?: boolean; cancelSale?: boolean; /** sale.print / pos.reprint */ print?: boolean;
+    /** Ready on an order with / without kitchen items; billing before the kitchen is done; the SALES list */ readyKitchen?: boolean; readyPlain?: boolean; billEarly?: boolean; sales?: boolean };
   defaultPriceGroupId: number | null;
   roundToWhole: boolean;
   /** Settings → Sale screen: the bill discount type a new POS bill starts with. */
@@ -219,7 +229,7 @@ export function PosScreen({
   // sales agent for the bills rung up here; stays picked until changed (one agent usually works a counter)
   const [agentId, setAgentId] = useState<number | null>(null);
   const [drawerTab, setDrawerTab] = useState<"parked" | "orders">("parked");
-  // The sheet follows the live order: when the cutter confirms a weight while it is open, the amount to collect updates.
+  // The sheet follows the live order: when the kitchen confirms a weight while it is open, the amount to collect updates.
   const settleOrder = settle ? (ordersList.find((o) => o.id === settle.order.id) ?? settle.order) : null;
 
   // ----- actions -----
@@ -243,6 +253,16 @@ export function PosScreen({
   };
   /** "Bills need an open register" is on and this cashier has none: said before the pay sheet, not after it. */
   const registerClosed = requireRegister && !register && !practice;
+  /**
+   * The cash register's panels, on both screens. Opening comes up by itself when the shop needs it before billing; one
+   * left open since an earlier day, or signing out with it open, asks to close it, so its report covers one shift.
+   */
+  const mayRegister = register ? can.closeRegister === true : can.openRegister === true;
+  const [registerSheet, setRegisterSheet] = useState(registerClosed && can.openRegister === true);
+  const [registerAsk, setRegisterAsk] = useState<"stale" | "signout" | null>(requireRegister && register?.stale && can.closeRegister ? "stale" : null);
+  const [closedReport, setClosedReport] = useState<number | null>(null);
+  const openRegisterPanel = () => (mayRegister ? setRegisterSheet(true) : toast(tr(register ? "You cannot close the cash register" : "Ask the manager to open the cash register"), "error"));
+  const onSignOut = () => { if (!requireRegister || !register || !can.closeRegister) return true; setRegisterAsk("signout"); return false; };
   const openPay = () => {
     if (registerClosed) return toast(tr("Open the cash register first"), "error");
     setPayError(null);
@@ -253,7 +273,19 @@ export function PosScreen({
   const [printerOpen, setPrinterOpen] = useState(false);
   const printerLabel = useCounterPrinterLabel(counterPrinter.chosen);
   const printsReceipt = canAutoPrint && prefs.print;
-  const autoPrint = (id: number) => { if (printsReceipt && !practice && can.print !== false) printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen."), { preview: prefs.preview, printer: counterPrinter.chosen, onClose: () => searchRef.current?.focus() }); };
+  const slips = orderSlips(posOrders);
+  /** The order bill and the kitchen slip of an order just taken, as Settings › POS settings says. */
+  const printOrder = (id: number, hasKitchen: boolean) => {
+    if (!printsReceipt || (!slips.bill && !(slips.kot && (hasKitchen || posOrders.kotItems === "all")))) return;
+    printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen."), { preview: prefs.preview, printer: counterPrinter.chosen, newOrder: true, onClose: () => searchRef.current?.focus() });
+  };
+  const printBill = (id: number) => printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen."), { preview: prefs.preview, printer: counterPrinter.chosen, onClose: () => searchRef.current?.focus() });
+  /** After the money is taken: always, ask, or never (Settings › POS settings). */
+  const autoPrint = (id: number) => {
+    if (!printsReceipt || practice || can.print === false || posOrders.afterPay === "never") return;
+    if (posOrders.afterPay === "always") return printBill(id);
+    void ask({ title: tr("Print the bill?"), message: tr("The customer can have a printed bill."), confirmLabel: tr("Print"), danger: false }).then((yes) => { if (yes) printBill(id); });
+  };
 
   const submitCart = async (
     status: "draft" | "final",
@@ -277,6 +309,7 @@ export function PosScreen({
       const r = await createSalesOrder({
         clientKey: cartKey.current,
         status: "confirmed",
+        fromPos: true,
         locationId,
         contactId: activeContactId,
         priceGroupId,
@@ -331,8 +364,9 @@ export function PosScreen({
         fail(msg);
         return;
       }
-      toast(r.data.held ? `Order waits to be accepted · Token #${r.data.tokenNo ?? r.data.id}` : isFuture ? `Order booked for ${laterLabel} · Token #${r.data.tokenNo ?? r.data.id}` : `Order sent to kitchen · Token #${r.data.tokenNo ?? r.data.id}`);
-      setDone({ id: r.data.id, docNo: r.data.docNo, change: r.data.change ?? "0.00", total: total.toFixed(2), tokenNo: r.data.tokenNo, isOrder: true });
+      toast(r.data.held ? `Order waits to be accepted · Token #${r.data.tokenNo ?? r.data.id}` : isFuture ? `Order booked for ${laterLabel} · Token #${r.data.tokenNo ?? r.data.id}` : hasKitchenItems ? `Order sent to kitchen · Token #${r.data.tokenNo ?? r.data.id}` : `Order taken · Token #${r.data.tokenNo ?? r.data.id}`);
+      setDone({ id: r.data.id, docNo: r.data.docNo, change: r.data.change ?? "0.00", total: total.toFixed(2), tokenNo: r.data.tokenNo, isOrder: true, quick: posOrders.button !== "off" });
+      if (!r.data.held) printOrder(r.data.id, hasKitchenItems);
       clear();
       router.refresh();
       return true;
@@ -432,6 +466,7 @@ export function PosScreen({
   const handleSubmit = async (...args: Parameters<typeof submitCart>): Promise<boolean> => {
     if (inFlight.current) return false;
     if (args[3] === "advance_order" && can.sendOrder === false) { toast(tr("You cannot send orders"), "error"); return false; }
+    if (registerClosed && args[0] === "final") { openRegisterPanel(); return false; }
     inFlight.current = true;
     try {
       return (await submitCart(...args)) === true; // a posted cart is cleared, which gives the next one a new key (useCart)
@@ -451,12 +486,13 @@ export function PosScreen({
     const paid = payments.reduce((a, p) => a.plus(D(p.amount)), new Decimal(0));
     const given = payments.reduce((a, p) => a.plus(D(p.tendered || p.amount)), new Decimal(0));
     const order = mode === "advance_order" && !deliverNow;
-    setDone({ id: 0, docNo: null, change: Decimal.max(given.minus(paid), 0).toFixed(2), total: total.toFixed(2), tokenNo: order ? "P" : null, isOrder: order, delivered: deliverNow, practice: true });
+    setDone({ id: 0, docNo: null, change: Decimal.max(given.minus(paid), 0).toFixed(2), total: total.toFixed(2), tokenNo: order ? "P" : null, isOrder: order, quick: posOrders.button !== "off", delivered: deliverNow, practice: true });
     clear();
     return true;
   };
   const submit = practice ? practiceSubmit : handleSubmit;
-  const realOnly = <A extends unknown[]>(fn: (...a: A) => void) => (practice ? () => toast(translate(prefs.lang, "Practice mode — real orders are not touched. Turn it off under MORE."), "info") : fn);
+  /** Practice mode: says so, and true = stop here */
+  const notReal = () => { if (practice) toast(translate(prefs.lang, "Practice mode — real orders are not touched. Turn it off under MORE."), "info"); return practice; };
 
   const resume = async (id: number) => {
     if (lines.length && draftId !== id && !(await ask({ title: "Replace the cart?", message: "The cart has items. Replace it with the kept bill?\n\nKeep the current cart for later first if you want it back.", confirmLabel: "Replace cart" }))) return;
@@ -698,28 +734,44 @@ export function PosScreen({
   const handleDeliverOrder = async (o: Pending[number]) => {
     if (can.deliver === false) return toast(tr("You cannot hand over orders"), "error");
     const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
-    const kitchenDone = isKitchenDone(o.kitchenStatus);
+    const kitchenDone = isKitchenDone(o.kitchenStatus), wasBilled = isBilled(o.type, o.status);
+    const made = counterState(o) === "ready_paid"; // green: one tap takes it off
     const question = kitchenDone
-      ? `Mark ${label} as Delivered and complete?`
+      ? `${label} is not marked ready yet. Complete it anyway?`
       : `Kitchen is still working on ${label}. Deliver it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.`;
-    if (!(await ask({ title: kitchenDone ? "Hand over the order" : "Kitchen is still working", message: question, confirmLabel: "Deliver", danger: !kitchenDone }))) return;
+    if (!made && !(await ask({ title: kitchenDone ? "Not ready yet" : "Kitchen is still working", message: question, confirmLabel: "Complete", danger: !kitchenDone }))) return;
     await guard(async () => {
     const r = await deliverOrder({ orderId: o.id, forceKitchen: !kitchenDone });
     if (!r.ok) return fail(r.error.message);
-    toast(`${label} marked as Delivered!`);
-    setDrawerOpen(false);
-    setDone({
+    toast(`${label} completed`);
+    // paid in advance: the bill is made now, so it shows (and prints) like any bill
+    if (!wasBilled) { setDrawerOpen(false); autoPrint(r.data.id); setDone({
       id: r.data.id,
       docNo: r.data.docNo,
       change: "0.00",
       total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
       tokenNo: o.tokenNo,
       isOrder: false,
-    });
+      delivered: true,
+    }); }
     await refreshAll();
     router.refresh();
     });
   };
+
+  /** READY on an order card: the kitchen's items at the weight ordered (one still to weigh shows Weigh instead). */
+  const handleReadyOrder = (o: Pending[number]) => guard(async () => {
+    const r = await markOrderReady({ id: o.id });
+    if (!r.ok) return fail(r.error.message);
+    await refreshOrders();
+  });
+  const [weighOrder, setWeighOrder] = useState<Pending[number] | null>(null); // Classic: the counter types the weight
+  const [salesOpen, setSalesOpen] = useState(false);
+  const orderCan: OrderCan = { weigh: can.confirmWeight === true, readyKitchen: can.readyKitchen === true, readyPlain: can.readyPlain === true, billEarly: can.billEarly === true };
+  // an item sold by its IMEI, or from a batch the cashier chose, is billed at once: an order doesn't keep which one
+  const exactUnit = lines.some((l) => l.serial || l.layerId);
+  const orderMode = posOrders.button === "off" || exactUnit || can.sendOrder === false ? null : posOrders.button;
+  const sendOrder = () => void submit("final", [], undefined, "advance_order");
 
   /** Receipt popup → "Mark delivered" for an order that was just billed. */
   const handleDeliverFromDone = (orderId: number, force: boolean) => guard(async () => {
@@ -871,8 +923,8 @@ export function PosScreen({
     if (lines.length && (await ask({ title: "Start again?", message: "Everything in the cart is removed. Keep it for later first if you want it back.", confirmLabel: "Start again" }))) clear();
   };
   const startAgainRef = useRef(startAgain);
-  const openPayRef = useRef(openPay);
-  useEffect(() => { startAgainRef.current = startAgain; openPayRef.current = openPay; });
+  const primaryRef = useRef(openPay); // F9: Pay, or Order when that is the only button
+  useEffect(() => { startAgainRef.current = startAgain; primaryRef.current = orderMode === "only" ? sendOrder : openPay; });
 
   // ----- hotkeys -----
   useEffect(() => {
@@ -881,12 +933,12 @@ export function PosScreen({
       // …and while a quick window (Receive / Make payment, Add expense) is open over the counter: its keys are its own
       if (document.querySelector("dialog[open]") || document.querySelector("[data-hotkey-scope], [data-modal-top]")) return;
       // One sheet at a time: while any sheet is up (or a bill is posting) the cart hotkeys are off.
-      const sheetOpen = payOpen || custOpen || settleOrder != null || settleParked != null || drawerOpen || done != null || creditFlow != null || variantSheet != null;
+      const sheetOpen = payOpen || custOpen || settleOrder != null || settleParked != null || drawerOpen || registerSheet || registerAsk != null || closedReport != null || salesOpen || weighOrder != null || done != null || creditFlow != null || variantSheet != null;
       if ((sheetOpen || busy) && ["F9", "F4", "F6", "Escape"].includes(e.key)) { if (e.key !== "Escape") e.preventDefault(); return; }
       if (e.repeat) return;
       if (e.key === "F9") {
         e.preventDefault();
-        if (lines.length) openPayRef.current();
+        if (lines.length) primaryRef.current();
       } else if (e.key === "F4") {
         e.preventDefault();
         setCustOpen(true);
@@ -905,7 +957,7 @@ export function PosScreen({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, done, creditFlow, variantSheet, busy, uiMode]);
+  }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, registerSheet, registerAsk, closedReport, salesOpen, weighOrder, done, creditFlow, variantSheet, busy, uiMode]);
 
   // variation id → qty in the cart, so the tile shows a ring and a qty pill
   const inCart = useMemo(() => {
@@ -1038,22 +1090,18 @@ export function PosScreen({
               <div className="mb-1 text-[12.5px] font-semibold text-ink-soft">Orders waiting</div>
               <div className="flex flex-wrap gap-1.5">
                 {ordersList.map((p) => {
-                  const isReady = p.status === "ready" || p.kitchenStatus === "ready" || p.kitchenStatus === "served";
+                  const look = ORDER_LOOK[counterState(p)];
                   return (
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => (isBilled(p.type, p.status) ? void handleDeliverOrder(p) : handlePayOrder(p))}
-                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-left text-[13px] active:translate-y-px ${
-                        isReady ? "border-accent bg-brand-soft font-semibold text-accent-2" : "border-line bg-white text-ink hover:border-accent"
-                      }`}
+                      onClick={() => { setDrawerTab("orders"); setDrawerOpen(true); }}
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-left text-[13px] active:translate-y-px ${look.card}`}
                     >
                       <span className="font-bold tabular-nums">#{p.tokenNo ?? p.id}</span>
                       <span className="max-w-[80px] truncate">{p.customer ?? "Walk-in"}</span>
                       <span className="tabular-nums">{fmt(p.grandTotal, sym)}</span>
-                      <Badge tone={isReady ? "blue" : p.kitchenStatus === "preparing" ? "amber" : "neutral"}>
-                        {isReady ? "Ready" : p.kitchenStatus === "preparing" ? "Being cut" : "Sent"}
-                      </Badge>
+                      <span className={`rounded-full px-1.5 text-[11.5px] font-semibold ${look.pill}`}>{look.label.charAt(0) + look.label.slice(1).toLowerCase()}</span>
                     </button>
                   );
                 })}
@@ -1101,10 +1149,12 @@ export function PosScreen({
         parkedCount={parkedTotal}
         customer={customer}
         onPark={() => void handleParkClick()}
-        onSend={() => void handleSubmit("final", [], undefined, "advance_order")}
+        order={orderMode}
+        onSend={sendOrder}
         onCredit={() => void handleDirectCredit()}
         onPay={openPay}
         registerClosed={registerClosed}
+        onOpenRegister={openRegisterPanel}
         onStartAgain={() => void startAgain()}
       />
     </aside>
@@ -1116,7 +1166,7 @@ export function PosScreen({
 
   return (
     <I18nProvider lang={prefs.lang}>
-    <ReceiptPrintProvider value={printsReceipt}>
+    <ReceiptPrintProvider value={printsReceipt && posOrders.afterPay === "always"}>
     <CounterPrinterProvider value={counterPrinter.chosen}>
     <NotPrintedAlert />
     {printerOpen && <CounterPrinterModal {...counterPrinter} onClose={() => setPrinterOpen(false)} />}
@@ -1166,23 +1216,29 @@ export function PosScreen({
           parkedList={parkedList}
           onCustomer={() => setCustOpen(true)}
           onPay={openPay}
+          onRegister={openRegisterPanel}
+          onSignOut={onSignOut}
           registerClosed={registerClosed}
-          onSend={() => void submit("final", [], undefined, "advance_order")}
+          onSend={sendOrder}
           onPark={() => { if (practice) void practiceSubmit("draft", []); else void (async () => { if (!can.park) return toast(translate(prefs.lang, "You cannot keep bills for later"), "error"); if (await handleSubmit("draft", [])) await refreshParked(); })(); }}
           practice={practice}
-          canWeigh={can.confirmWeight === true}
+          posOrders={posOrders}
+          orderMode={orderMode}
+          orderCan={orderCan}
+          onReadyOrder={(o) => { if (!notReal()) void handleReadyOrder(o); }}
+          canSales={can.sales === true}
           onStartAgain={clear} // SimplePos asks first, with its own red / green sheet
           onDetails={(l) => (scannedNew.has(l.variationId) && !l.serial ? () => openDetails(l) : null)}
-          onCollectOrder={realOnly((o) => (isBilled(o.type, o.status) ? void handleDeliverOrder(o) : handlePayOrder(o)))}
-          onDeliverOrder={realOnly((o) => void handleDeliverOrder(o))}
-          onCancelOrder={realOnly((o, reason) => void handleCancelOrder(o, reason))}
-          onResumeParked={realOnly((id) => void resume(id))}
+          onCollectOrder={(o) => { if (notReal()) return; if (isBilled(o.type, o.status)) void handleDeliverOrder(o); else handlePayOrder(o); }}
+          onDeliverOrder={(o) => { if (!notReal()) void handleDeliverOrder(o); }}
+          onCancelOrder={(o, reason) => { if (!notReal()) void handleCancelOrder(o, reason); }}
+          onResumeParked={(id) => { if (!notReal()) void resume(id); }}
         />
       ) : (
         <>
       {/* Top band: Home · search / scan · register, kept bills, orders */}
       <header className="flex shrink-0 items-center gap-2.5 bg-brand px-3 text-white max-sm:flex-wrap max-sm:gap-y-2 max-sm:py-2 sm:h-[52px] sm:gap-4 sm:px-5">
-        <ScreensMenu screens={screens} locationName={locationName} print={prefs.print} onPrint={canAutoPrint ? (on) => { setDevicePref("print", on ? "1" : "0"); router.refresh(); } : undefined}
+        <ScreensMenu onSignOut={onSignOut} screens={screens} locationName={locationName} print={prefs.print} onPrint={canAutoPrint ? (on) => { setDevicePref("print", on ? "1" : "0"); router.refresh(); } : undefined}
           preview={prefs.preview} onPreview={(on) => { setDevicePref("preview", on ? "1" : "0"); router.refresh(); }}
           printerLabel={printerLabel} onPrinter={can.print !== false ? () => setPrinterOpen(true) : undefined} />
         <div className="relative min-w-0 flex-1 sm:max-w-[520px]">
@@ -1230,7 +1286,7 @@ export function PosScreen({
           </Link>
         )}
         <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center">
-          <a href="/register" className={chip} title={register ? `Register #${register.id} · ${register.sales} bills · drawer ${fmt(register.cash, sym)}` : "Cash register"}>
+          <button type="button" onClick={() => (mayRegister ? setRegisterSheet(true) : router.push("/register"))} className={chip} title={register ? `Register #${register.id} · ${register.sales} bills · drawer ${fmt(register.cash, sym)}` : "Cash register"}>
             <span className={`h-2 w-2 rounded-full ${register ? "bg-[#8FB8FF]" : "bg-stop"}`} />
             {register ? (
               <>
@@ -1243,7 +1299,7 @@ export function PosScreen({
                 <span className="hidden sm:inline">{requireRegister ? "Register closed — open to bill" : "Register closed"}</span>
               </>
             )}
-          </a>
+          </button>
           {can.park && (
             <button
               type="button"
@@ -1271,6 +1327,11 @@ export function PosScreen({
             <Icon name="tv" className="h-4 w-4" />
             Orders <b className="tabular-nums">{Math.max(ordersList[0]?.openTotal ?? 0, ordersList.length)}</b>
           </button>
+          {can.sales && (
+            <button type="button" onClick={() => setSalesOpen(true)} className={chip} title="The bills made here, latest first: print again, change payment, edit, return">
+              <Icon name="receipt" className="h-4 w-4" />Sales
+            </button>
+          )}
           {!uiLocked && (
             <button type="button" onClick={() => { setDeviceUiMode("simple"); router.refresh(); }} className={`${chip} hidden text-white/80 lg:inline-flex max-sm:!hidden`} title="Big tiles, one button per step — for touch / new staff (docs/22)">
               Simple screen
@@ -1296,9 +1357,9 @@ export function PosScreen({
               <span className="text-[12.5px] text-white/80">▲ {lines.length} item{lines.length === 1 ? "" : "s"} · tap to see</span>
               <span className="text-[21px] font-bold leading-tight tabular-nums">{fmt(total, sym)}</span>
             </button>
-            {/* an order (cutting / later) has two ways out — Send or take money — so it opens the cart to choose */}
-            <button type="button" disabled={busy} onClick={() => (isKitchenCart ? setMobilePane("cart") : openPay())} className="h-12 shrink-0 rounded-xl bg-white px-5 text-[16px] font-semibold text-brand active:translate-y-px disabled:opacity-50">
-              {isKitchenCart ? "Send ›" : "Bill"}
+            {/* an order (kitchen / later) has two ways out — Send or take money — so it opens the cart to choose */}
+            <button type="button" disabled={busy} onClick={() => (isKitchenCart || orderMode ? setMobilePane("cart") : openPay())} className="h-12 shrink-0 rounded-xl bg-white px-5 text-[16px] font-semibold text-brand active:translate-y-px disabled:opacity-50">
+              {orderMode ? "Order ›" : isKitchenCart ? "Send ›" : "Bill"}
             </button>
           </div>
         )
@@ -1335,7 +1396,7 @@ export function PosScreen({
             setCreditFlow({ type: "pos", pays: [], mode: isKitchenCart && !opts?.complete ? "advance_order" : "sale", complete: opts?.complete });
             setCustOpen(true);
           }}
-          // Kitchen cart paid first = an advance on the order: the cutter confirms the real weight and the bill is raised
+          // Kitchen cart paid first = an advance on the order: the kitchen confirms the real weight and the bill is raised
           // at hand-over for that weight (balance collected / excess refunded). "Pay & complete" still bills right now.
           wallet={!isFuture && !isKitchenCart}
           onConfirm={(pays, meta) => void submit("final", pays, undefined, isKitchenCart ? "advance_order" : "sale", false, isKitchenCart ? 0 : meta.wallet)}
@@ -1523,8 +1584,14 @@ export function PosScreen({
           onDeliverOrder={(o) => void handleDeliverOrder(o)}
           onSearchOrders={searchOrders}
           onSearchParked={searchParked}
+          cfg={posOrders}
+          orderCan={orderCan}
+          onReadyOrder={(o) => void handleReadyOrder(o)}
+          onWeighOrder={setWeighOrder}
         />
       )}
+      {weighOrder && <SimpleWeighSheet order={weighOrder} onClose={() => { setWeighOrder(null); void refreshOrders(); }} onAllDone={(o) => { setWeighOrder(null); if (isBilled(o.type, o.status)) void refreshOrders(); else handlePayOrder(o); }} />}
+      {salesOpen && <Sheet title="Sales" onClose={() => setSalesOpen(false)} width="w-[980px]" zIndex="z-[160]"><PosSales sym={sym} locationId={locationId} /></Sheet>}
       {custOpen && (
         <CustomerSheet
           current={customer}
@@ -1617,6 +1684,21 @@ export function PosScreen({
         <QuickProductModal productId={detailsFor.productId} kind="sale" prefill={detailsFor.price > 0 ? { price: String(detailsFor.price) } : undefined}
           onClose={() => { setDetailsFor(null); searchRef.current?.focus(); }}
           onSaved={() => { const code = detailsFor.code; setDetailsFor(null); toast(translate(prefs.lang, "Product updated")); searchRef.current?.focus(); void refreshScanned(code); }} />
+      )}
+      {registerSheet && (register
+        ? <SimpleCloseRegister register={register} sym={sym} onClose={() => setRegisterSheet(false)} onClosed={(id) => { setRegisterSheet(false); setClosedReport(id); }} />
+        : <SimpleOpenRegister locationId={locationId} sym={sym} onClose={() => setRegisterSheet(false)} />)}
+      {closedReport != null && <SimpleRegisterReport registerId={closedReport} sym={sym} onClose={() => setClosedReport(null)} />}
+      {registerAsk && (
+        <Sheet title={tr("The cash register is still open")} onClose={() => setRegisterAsk(null)} width="w-[480px]" zIndex="z-[160]">
+          <p className="mb-4 text-[16px]">{registerAsk === "stale" ? tr("It was opened on an earlier day. Close it to get that day's report, then open a new one.") : tr("Close it first to get the report of this shift.")}</p>
+          <div className="grid gap-2">
+            <button type="button" onClick={() => { setRegisterAsk(null); setRegisterSheet(true); }} className="h-14 rounded-xl bg-accent text-[17px] font-bold text-white active:translate-y-px">{tr("Close the cash register")}</button>
+            {registerAsk === "signout"
+              ? <a href="/logout" className="grid h-12 place-items-center rounded-xl border border-line text-[16px] font-semibold">{tr("Sign out and leave it open")}</a>
+              : <button type="button" onClick={() => setRegisterAsk(null)} className="h-12 rounded-xl border border-line text-[16px] font-semibold">{tr("Later")}</button>}
+          </div>
+        </Sheet>
       )}
       {confirmDialog}
       {/* last, so it opens above the payment window that sent the bill */}

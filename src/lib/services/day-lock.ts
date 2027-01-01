@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
-import { localDay } from "@/lib/dates";
+import { dayStartOf, shopDay } from "@/lib/dates";
 import { fmtDate } from "@/lib/format";
 import type { Tx } from "./stock";
 
@@ -10,11 +10,12 @@ import type { Tx } from "./stock";
 export type DayBranch = { id: number | null | undefined; existing?: boolean };
 
 async function dayOf(tx: Tx, businessId: number, locationId: number, at: Date | string) {
-  const [b] = await tx.select({ tz: s.businesses.timeZone, branch: s.locations.name }).from(s.businesses).innerJoin(s.locations, and(eq(s.locations.businessId, s.businesses.id), eq(s.locations.id, locationId))).where(eq(s.businesses.id, businessId));
+  const [b] = await tx.select({ tz: s.businesses.timeZone, settings: s.businesses.settings, branch: s.locations.name }).from(s.businesses).innerJoin(s.locations, and(eq(s.locations.businessId, s.businesses.id), eq(s.locations.id, locationId))).where(eq(s.businesses.id, businessId));
   if (!b) return null;
-  const day = typeof at === "string" && at.length === 10 ? at : localDay(new Date(at), b.tz);
+  const h = dayStartOf(b); // the Daily money report counts by the shop's day
+  const day = typeof at === "string" && at.length === 10 ? at : shopDay(new Date(at), b.tz, h);
   const [d] = await tx.select({ status: s.moneyDays.status }).from(s.moneyDays).where(and(eq(s.moneyDays.businessId, businessId), eq(s.moneyDays.locationId, locationId), eq(s.moneyDays.day, day)));
-  return d ? { status: d.status, day, branch: b.branch, today: localDay(new Date(), b.tz) } : null;
+  return d ? { status: d.status, day, branch: b.branch, today: shopDay(new Date(), b.tz, h) } : null;
 }
 
 /**

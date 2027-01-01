@@ -1,4 +1,5 @@
 "use server";
+import { shopDayOf } from "@/lib/shop-day";
 import { revalidatePath } from "next/cache";
 import { and, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -170,20 +171,19 @@ export async function counterExpenseHeads(locationId: number): Promise<{ heads: 
   const session = await requireSession();
   if (!can(session, "payment.create") || !can(session, "expense.create")) return { heads: [], today: "0" };
   const db = await getDb(); const bid = session.business!.id;
-  const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
-  const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const days = shopDayOf(session.business);
   const used = sql<number>`(select count(*)::int from documents d where d.business_id = ${bid} and d.type = 'expense' and d.status <> 'cancelled'
     and d.expense_category_id = ${s.expenseCategories.id} and d.doc_date > now() - interval '90 days')`;
   const [heads, [spent]] = await Promise.all([
     db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name, used,
       today: sql<string>`(select coalesce(sum(d.grand_total), 0)::numeric(18,2)::text from documents d where d.business_id = ${bid} and d.type = 'expense'
         and d.status in ('final', 'approved') and d.expense_category_id = ${s.expenseCategories.id} and d.location_id = ${locationId}
-        and (d.doc_date at time zone ${tz})::date = ${today}::date)` }).from(s.expenseCategories)
+        and ${days.of(sql`d.doc_date`)} = ${days.today})` }).from(s.expenseCategories)
       .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true)))
       .orderBy(sql`${s.expenseCategories.isFavourite} desc`, sql`${used} desc`, s.expenseCategories.name).limit(60),
     db.select({ v: sql<string>`coalesce(sum(${s.documents.grandTotal}), 0)::text` }).from(s.documents)
       .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), isNull(s.documents.assetLedgerId), sql`${s.documents.status} in ('final', 'approved')`,
-        eq(s.documents.locationId, locationId), sql`(${s.documents.docDate} at time zone ${tz})::date = ${today}::date`)),
+        eq(s.documents.locationId, locationId), sql`${days.of(sql`${s.documents.docDate}`)} = ${days.today}`)),
   ]);
   return { heads: heads.map((h) => ({ ...h, used: Number(h.used ?? 0), today: h.today ?? "0" })), today: spent?.v ?? "0" };
 }
@@ -427,11 +427,10 @@ export async function moneyToday(direction: "in" | "out", locationId: number): P
   if (!can(session, "payment.create")) return empty;
   if (!can(session, "location.access_all") && !session.locationIds.includes(locationId)) return empty;
   const db = await getDb(); const bid = session.business!.id;
-  const tz = session.business!.timeZone ?? "Asia/Kolkata";
-  const today = localDate(tz);
+  const days = shopDayOf(session.business);
   const all = can(session, "payment.view_all"), own = can(session, "payment.view_own");
   const where = sql`p.business_id = ${bid} and p.deleted_at is null and p.direction = ${direction} and p.location_id = ${locationId}
-    and p.transfer_id is null and (p.paid_at at time zone ${tz})::date = ${today}::date ${all ? sql`` : sql`and p.created_by = ${session.user.id}`}`;
+    and p.transfer_id is null and ${days.of(sql`p.paid_at`)} = ${days.today} ${all ? sql`` : sql`and p.created_by = ${session.user.id}`}`;
   const seen = all || own;
   const [recent, [sum]] = seen ? await Promise.all([
     db.execute<{ id: number; label: string; amount: string; method: string | null; at: Date; voucher: string | null }>(sql`

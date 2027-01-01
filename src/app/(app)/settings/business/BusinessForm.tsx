@@ -135,7 +135,6 @@ export function BusinessForm({ b }: { b: Record<string, unknown> }) {
         <h2 className="mt-2 font-bold">POS &amp; billing</h2>
         <Checkbox name="pos_allow_overselling" label="Allow negative stock billing — sell even when stock shows 0; the next purchase/production fills the gap" defaultChecked={pos.allow_overselling !== false} />
         <Checkbox name="pos_require_serial" label="Require serial / IMEI when selling tracked products — a bill of a serial-tracked item must name the unit(s) sold" defaultChecked={pos.require_serial === true} />
-        <Checkbox name="pos_require_register" label="Cash register must be open before billing" defaultChecked={pos.require_register === true} />
         <Checkbox name="pos_print_preview" label="Show print preview — after each bill the receipt is shown first and prints on a tap on Print (off: it prints straight away). A counter can change this for itself under MORE." defaultChecked={pos.print_preview === true} />
         <Checkbox name="print_preview" label="Show print preview for other prints — invoices, quotations, statements, labels and reports open first and print on a tap on Print (off: they print straight away). Each computer can change this for itself on the print page." defaultChecked={businessPrintPreview(b.settings)} />
         <Checkbox name="pos_round_to_whole" label="Round POS totals to the whole rupee" defaultChecked={pos.round_to_whole === true} />
@@ -145,7 +144,7 @@ export function BusinessForm({ b }: { b: Record<string, unknown> }) {
         <Field label="Sell screen language" hint="Default for the Simple screen; a user's own language (Settings → Users) and each tablet (More → Language) override it.">
           <Select name="pos_language" defaultValue={pos.language === "ml" || pos.language === "hi" ? String(pos.language) : "en"}><option value="en">English</option><option value="ml">മലയാളം (Malayalam)</option><option value="hi">हिन्दी (Hindi)</option></Select>
         </Field>
-        <h2 className="mt-2 font-bold">Manufacturing / cutting</h2>
+        <h2 className="mt-2 font-bold">Manufacturing</h2>
         <Checkbox name="mfg_allow_negative" label={"Allow production when an input is short — the input goes negative and the next purchase fills the gap (otherwise finalise is blocked with 'short by X')"} defaultChecked={typeof mfg.allow_negative === "boolean" ? mfg.allow_negative : pos.allow_overselling !== false} />
         {(b.enabledModules as Record<string, boolean> | undefined)?.mfg_planning && (() => { const pl = (mfg.planning as Record<string, unknown> | undefined) ?? {}; return <>
           <h3 className="mt-1 text-[13px] font-semibold">Production planning</h3>
