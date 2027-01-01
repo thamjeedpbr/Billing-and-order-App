@@ -71,6 +71,7 @@ export function SimplePos({
   setLines,
   setLine,
   customer,
+  priceChoice,
   total,
   discount,
   isKitchenCart,
@@ -147,6 +148,7 @@ export function SimplePos({
   setLines: (f: (ls: Line[]) => Line[]) => void;
   setLine: (key: string, patch: Partial<Line>) => void;
   customer: Customer | null;
+  priceChoice: React.ComponentProps<typeof SimpleCart>["priceChoice"];
   total: Decimal;
   /** the bill discount in it (given here or on the pay sheet) */
   discount: BillDiscount;
@@ -372,6 +374,7 @@ export function SimplePos({
               ghost={ghost}
               sym={sym}
               customer={customer}
+              priceChoice={priceChoice}
               total={total}
               discount={discount}
               onDiscount={() => setDiscFor("bill")}

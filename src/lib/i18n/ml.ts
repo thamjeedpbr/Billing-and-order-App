@@ -668,4 +668,6 @@ export const ml: Record<string, string> = {
   "Remove the kept bill of {name}": "{name} — വച്ച ബിൽ നീക്കുക",
   "Kept bill removed": "വച്ച ബിൽ നീക്കി",
   "This bill is no longer kept for later": "ഈ ബിൽ ഇപ്പോൾ പിന്നീടേക്ക് വച്ചിട്ടില്ല",
+  "Special price": "പ്രത്യേക വില",
+  "Normal price": "സാധാരണ വില",
 };

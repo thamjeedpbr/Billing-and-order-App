@@ -9,6 +9,7 @@ Reference: `SellingPriceGroupController`, `selling_price_groups`, `variation_gro
 - Permission `price_group.access.{id}` controls which groups a user can pick at POS; `access_default_selling_price` equivalent = `price_group.access.default`.
 
 - **You saved** (2027-01-01): a sale or order on a price group keeps `documents.meta.groupSaving` (normal selling price × qty − line total, never below 0 per line, as of saving). Printed bills show "You saved ₹X" under the total, including any bill discount. Bills at normal prices print nothing.
+- Simple POS: when the chosen customer has their own price group, **Special price / Normal price** under the name picks which one this bill uses; the cart is re-priced at once. The Classic POS has the price-group list.
 
 ## Screens
 - **/products/price-groups** — list with active toggle, count of priced variations, default-for-locations.
