@@ -1,4 +1,5 @@
 import "server-only";
+import { hasTakenBackParts } from "./repair-claims";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
@@ -725,6 +726,7 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
   if (d.status === "final") await assertNotWithZatca(tx, d.id);
   const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "sale_return"), sql`status <> 'cancelled'`));
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — cancel those first");
+  if (await hasTakenBackParts(tx, bid, id)) throw new AppError("A part of this bill was taken back into stock — cancel that stock adjustment first", undefined, "CONFLICT");
   if (d.status === "final") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
   const walkIn = d.contactId ? (await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)))[0]?.isDefault ?? true : true;
   const { refunded, applied, kept } = await releaseDocumentPayments(tx, { id, contactId: d.contactId }, money, walkIn, session);
@@ -858,6 +860,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   if (!inEditWindow(d.finalisedAt ?? d.docDate, days)) throw new AppError(editWindowMessage(days, "invoice"), undefined, "CONFLICT");
   const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, d.id), eq(s.documents.type, "sale_return"), sql`${s.documents.status} <> 'cancelled'`));
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — edit is not possible. Cancel the return first, or return more items.", undefined, "CONFLICT");
+  if (await hasTakenBackParts(tx, bid, d.id)) throw new AppError("A part of this bill was taken back into stock — edit is not possible", undefined, "CONFLICT");
   if (d.isKitchenOrder || d.tokenNo || d.parentId) throw new AppError("Kitchen bills can't be edited — cancel and bill again", undefined, "CONFLICT");
   if (input.locationId !== d.locationId) throw new AppError("The location of a billed invoice can't change", "locationId");
   await assertOpenPeriod(tx, bid, d.docDate);

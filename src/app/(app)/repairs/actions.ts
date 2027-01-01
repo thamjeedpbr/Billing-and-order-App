@@ -97,6 +97,11 @@ export const claimWarrantyAction = action({
   schema: R.claimWarrantySchema, permission: "repair.reopen",
   run: async (input, session) => { const r = await tx((t) => R.claimWarranty(t, session, input)); await touched(session, input.jobId, r.newJob?.id); return r; },
 });
+/** An old part comes back from the customer: into stock, or written off as defective. */
+export const takeBackPartAction = action({
+  schema: R.takeBackSchema, permission: "repair.remove_parts",
+  run: async (input, session) => { const r = await tx((t) => R.takeBackPart(t, session, input)); await touched(session, input.jobId); revalidatePath("/inventory/stock"); revalidatePath("/inventory/adjustments"); return r; },
+});
 export const removeClaimAction = action({
   schema: R.removeClaimSchema, permission: "repair.edit_warranty",
   run: async (input, session) => { const r = await tx((t) => R.removeClaim(t, session, input)); await touched(session, input.jobId); return r; },

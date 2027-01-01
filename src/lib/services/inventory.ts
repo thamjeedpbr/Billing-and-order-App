@@ -200,7 +200,7 @@ export const createAdjustment = action({
   },
 });
 /** One stock adjustment in the caller's transaction (also used by services/serial-edit.ts to write off a lost unit). */
-export async function createAdjustmentTx(tx: Tx, session: Session, input: z.infer<typeof adjSchema>) {
+export async function createAdjustmentTx(tx: Tx, session: Session, input: z.infer<typeof adjSchema>, /** the cost was worked out by the server, not typed */ opts: { serverCost?: boolean } = {}) {
   assertServerSession(session); // a "use server" export: only ever called with a real session from the server
   const bid = session.business!.id; assertLoc(session, input.locationId);
   const reason = await tx.query.stockAdjustmentReasons.findFirst({ where: and(eq(s.stockAdjustmentReasons.id, input.reasonId), eq(s.stockAdjustmentReasons.businessId, bid)) });
@@ -220,7 +220,7 @@ export async function createAdjustmentTx(tx: Tx, session: Session, input: z.infe
     } else {
       const last = (await tx.select({ c: s.variations.purchasePriceExc }).from(s.variations).where(and(eq(s.variations.id, l.variationId), eq(s.variations.businessId, bid))))[0];
       // A typed cost changes stock value and COGS: without stock.adjust.edit_cost the last purchase price is used.
-      const cost = l.unitCost != null && can(session, "stock.adjust.edit_cost") ? String(l.unitCost) : (last?.c ?? "0");
+      const cost = l.unitCost != null && (opts.serverCost || can(session, "stock.adjust.edit_cost")) ? String(l.unitCost) : (last?.c ?? "0");
       const line = await addLine(tx, doc.id, n, l.variationId, qty, cost, { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null, note: l.note, serialNumbers: serialList(l.serials) });
       await receiveStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_in", qty, unitCost: cost, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null }, serials: l.serials?.map((x) => ({ number: x })) });
       total = total.plus(new Decimal(qty).mul(cost));

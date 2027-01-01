@@ -1,4 +1,5 @@
 import "server-only";
+import { hasTakenBackParts } from "./repair-claims";
 import { and, eq, sql } from "drizzle-orm";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
@@ -23,6 +24,7 @@ export async function finalBillEditState(session: Session, documentId: number): 
   const returns = await db.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.parentId, d.id), eq(s.documents.type, "sale_return"), sql`${s.documents.status} <> 'cancelled'`));
   if (returns.length) return no("Locked: this bill has a return or refund.");
   if (!finalEditable({ ...d, returns }, days)) return no();
+  if (await hasTakenBackParts(db as never, session.business!.id, d.id)) return no("Locked: a part of this bill was taken back into stock.");
   try { await assertNotWithZatca(db as never, d.id); } catch (e) { return no(e instanceof AppError ? e.message : null); }
   return { can: true, why: null };
 }

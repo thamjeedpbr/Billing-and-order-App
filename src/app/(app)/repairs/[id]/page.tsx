@@ -18,6 +18,7 @@ import { RepairStatusPill, deviceName } from "@/components/repairs/status";
 import { JobActions, JobLines, MoneyPanel, JobExtras } from "@/components/repairs/JobView";
 import { BatchPanel } from "@/components/repairs/BatchPanel";
 import { WarrantyBox } from "@/components/repairs/JobWarranty";
+import { OldPartsCard } from "@/components/repairs/PartReturns";
 import { PointsTag } from "@/components/loyalty/PointsTag";
 import { PhoneText } from "@/components/phone/PhoneText";
 import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
@@ -145,6 +146,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
               </div>
             )}
           </Card>
+          <OldPartsCard v={v} canTake={perms.removeParts} />
           <JobLines v={v} perms={perms} sym={sym} />
           {!job.isInternal && <VideoSlot session={session} entity="repair_job" entityId={job.id} subject={`${job.jobNo} · ${deviceName(job)}`} defaultStage={job.status === "received" ? "intake" : job.status === "ready" ? "delivery" : "work"} />}
           {settings.qc.on && !job.isInternal && <QcCard jobId={job.id} items={lists.qc} qc={job.qc ?? {}} open={open} secondUser={settings.qc.secondUser} required={settings.qc.required}
