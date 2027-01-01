@@ -62,6 +62,10 @@ export const COGS_LIVE = sql`coalesce(cd.status, '') not in ('cancelled', 'super
 export const TRANSFER_LOSS = (session: Session, f: ReportFilters) => sql`d.business_id = ${bidOf(session)} and d.type = 'stock_transfer' and d.status in ('received', 'partially_received')
   and d.meta->>'carriedLayers' = 'true' and ${window(f, "d.finalised_at")} and ${locScope(session, f, "d.location_id")}`;
 
+/** Loyalty points used to pay bills, net of points given back: a cost on the day they were used (modules/loyalty.md §7a; gl.ts books the same payments). */
+export const POINTS_USED = (session: Session, f: ReportFilters) => sql`p.business_id = ${session.business!.id} and p.deleted_at is null and pm.kind = 'loyalty' and ${window(f, "p.paid_at")} and ${locScope(session, f, "p.location_id")}`;
+export const POINTS_VALUE = sql`case when p.direction = 'in' then p.amount else -p.amount end`;
+
 // ---------------------------------------------------------------- profit & loss statement
 async function profitLoss(session: Session, f: ReportFilters): Promise<ReportResult> {
   const db = await getDb();
@@ -95,6 +99,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
       (select coalesce(sum(-${STOCK_VALUE}), 0) from ${COGS_FROM} where m.type in ('sale', 'sale_return') and ${COGS_LIVE} and ${movesOf(session, f, window(f, COGS_AT))}) as cogs,
       ${OUTSIDE_COST(docsOf(session, f, "sale", FINAL))} as outside_parts,
       ${docSum(sql`d.grand_total - d.tax_amount`, "expense", FINAL)} as expenses,
+      (select coalesce(sum(${POINTS_VALUE}), 0) from payments p join payment_methods pm on pm.id = p.payment_method_id where ${POINTS_USED(session, f)}) as points_used,
       ${moveSum(sql`-${STOCK_VALUE}`, sql`('adjustment_out', 'adjustment_in')`, window(f, "m.moved_at"))} as adjustments,
       (select coalesce(sum(-(m.quantity * coalesce(m.unit_cost, 0))), 0) from stock_movements m join documents d on d.id = m.document_id where ${TRANSFER_LOSS(session, f)}) as transfer_losses,
       ${lineSum("production", FINAL, DEAD_OUTPUT_COST)} as production_losses`);
@@ -109,7 +114,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
   // an adjustment's "amount recovered" is a note on it, not money in the books (review M12): what was actually received is
   // entered as Money in, which the accounts P&L shows as other income — so it is not netted off the loss here
   const stockLosses = v("adjustments");
-  const netProfit = grossProfit.minus(v("expenses")).minus(stockLosses).minus(v("transfer_losses")).minus(v("production_losses"));
+  const netProfit = grossProfit.minus(v("expenses")).minus(v("points_used")).minus(stockLosses).minus(v("transfer_losses")).minus(v("production_losses"));
   const margin = netSales.isZero() ? 0 : netProfit.div(netSales).mul(100).toNumber();
 
   const rows: Row[] = [
@@ -134,6 +139,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
     { item: "Gross profit", amount: grossProfit.toFixed(2) },
     { item: "OVERHEADS", amount: null },
     { item: "Expenses", amount: v("expenses").toFixed(2), _href: "/reports/expenses" },
+    ...(session.business?.enabledModules?.loyalty || !v("points_used").isZero() ? [{ item: "Loyalty points used", amount: v("points_used").toFixed(2) }] : []),
     { item: "Stock losses (adjustments)", amount: stockLosses.toFixed(2), _href: "/reports/stock-adjustments" },
     { item: "Stock lost in transfer (sent, not received)", amount: v("transfer_losses").toFixed(2), _href: "/inventory/transfers" },
     { item: "Production losses (batches with no good output)", amount: v("production_losses").toFixed(2), _href: "/reports/production" },
@@ -151,7 +157,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
     note: "A management view on FIFO cost of goods sold; the books (with journals, other incomes and capital entries) are in Accounts › Profit & Loss. All figures before tax — expenses exclude the input tax on them. Sales, returns and purchases are line values net of line discounts; the invoice-level discount is deducted once here, net of the tax it saved (since 2026-10-14 a bill discount also lowers the GST charged). Returns include money-only credit / debit notes (a rate difference or short delivery, no items). "
       + "Opening and closing stock and cost of goods sold are the FIFO cost frozen on the stock ledger (opening = everything moved before the window, closing = before its end; opening is 0 for all time); cost of goods is dated by its bill, so a bill cancelled or edited later takes its cost with it; items that do not track stock have no cost, so their sales show as pure profit. "
       + "Outside parts bought from another shop for a repair job move no stock, so what the shop paid for them (entered on the job) is counted with cost of goods on the bill's day — don't also enter it as an expense. "
-      + "Gross profit = net sales + charges collected − cost of goods sold; net profit = gross profit − expenses − stock losses − stock lost in transfer − production losses (the cost of a batch whose outputs all came out with no good units).",
+      + "Gross profit = net sales + charges collected − cost of goods sold; net profit = gross profit − expenses − loyalty points used − stock losses − stock lost in transfer − production losses (the cost of a batch whose outputs all came out with no good units).",
   };
 }
 
@@ -178,6 +184,9 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
       union all
       select ${localDay(f, "d.doc_date")}, 0, 0, 0, 0, 0, sum(d.grand_total - d.tax_amount), 0
       from documents d where ${docsOf(session, f, "expense", FINAL)} group by 1
+      union all
+      select ${localDay(f, "p.paid_at")}, 0, 0, 0, 0, 0, sum(${POINTS_VALUE}), 0
+      from payments p join payment_methods pm on pm.id = p.payment_method_id where ${POINTS_USED(session, f)} group by 1
       union all
       select ${localDay(f, "m.moved_at")}, 0, 0, 0, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0))
       from stock_movements m where m.type in ('adjustment_out', 'adjustment_in') and ${movesOf(session, f, window(f, "m.moved_at"))} group by 1
@@ -208,7 +217,7 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
       { label: "Net profit", value: n2(net), tone: net >= 0 ? "green" : "red" },
       { label: "Gross margin", value: String(netSales ? (gross / netSales) * 100 : 0), kind: "pct" },
     ],
-    note: "Per local day. Net sales = line values before tax, credit notes and invoice discounts deducted; the round-off is in net sales, and delivery / packing / shipping / other charges billed are added to gross profit; cost of goods is the FIFO cost of the bills dated that day (a bill cancelled or edited later moves its cost with it) plus the outside parts bought for repair jobs; expenses are final expenses dated that day. Stock losses = adjustments, stock lost in transfer and the cost of batches with no good output, on the day they happened, so the totals match the profit & loss statement.",
+    note: "Per local day. Net sales = line values before tax, credit notes and invoice discounts deducted; the round-off is in net sales, and delivery / packing / shipping / other charges billed are added to gross profit; cost of goods is the FIFO cost of the bills dated that day (a bill cancelled or edited later moves its cost with it) plus the outside parts bought for repair jobs; expenses are final expenses dated that day, with the loyalty points used that day. Stock losses = adjustments, stock lost in transfer and the cost of batches with no good output, on the day they happened, so the totals match the profit & loss statement.",
   };
 }
 

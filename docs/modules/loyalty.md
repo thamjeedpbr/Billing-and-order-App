@@ -1,6 +1,6 @@
 # Module — Customer loyalty points (plan, 2026-12-07)
 
-Status: **L1 (earning) is built** (docs/17), with a rate for repairs since 2026-12-28 (§5a); L2–L5 are still a plan. Decisions in §11 settled 2026-12-07 (the recommended answers). Mock-up: `docs/mockups/loyalty.html`.
+Status: **L1 (earning) is built** (docs/17), with a rate for repairs since 2026-12-28 (§5a). **Paying with points is built for repair bills** (2027-01-01, §6a); on the POS, the sale screen and Android it is still a plan, as are L3–L5. Decisions in §11 settled 2026-12-07 (the recommended answers). Mock-up: `docs/mockups/loyalty.html`.
 
 Customers earn points on what they buy, see them on the bill, at the counter and in the online store, and spend them:
 on a bill, or by moving them into their wallet as money. Each business sets its own rates, and can give more (or no)
@@ -168,6 +168,29 @@ of the total is paid with points.
   the rest as money (`refund-cap.ts`).
 - The points part of a bill never earns points (§2).
 
+## 6a. Points on a repair bill (2027-01-01)
+What is built of §6, for repairs. Service: `lib/services/loyalty-pay.ts`; rules: `redeemLimit`, `pointsPart` in
+`lib/loyalty-config.ts`; row in the payment window: `components/loyalty/UsePoints.tsx` (`points` prop of
+`CollectPaymentModal`, so the POS and sale screen can take it over).
+
+- **Where**: Deliver (a "Use points" row, never ticked by itself) and **Use points** in the Money panel of a delivered
+  job that still owes. Needs `loyalty.redeem` (and `sale.add_payment` on a delivered job). Cashier, Manager and *Repair manager*
+  have it by default (Repair manager since 2027-01-01: a role made before that needs both loyalty ticks in Settings › Roles). The row shows only when points can be used.
+- **The Points method** is made the first time points are used and kept **inactive**, so no payment screen, settings list
+  or import can pick it: `paymentMethodsFor` refuses it. Points are only taken by `checkPointsTx` + `spendPointsTx`.
+- **Max share** holds for the whole bill: points already on it count (`used`).
+- **Ledger**: every move is a `redeem` entry that names its payment (`source_type = 'payment'`): −n spent, +n given back.
+- **Refund, return, price credit**: `returnPointsTx` gives the same share back as points, all that is left when the whole
+  bill goes back. On a note that first clears what is owed only the rest counts. The refund limit is for the money part.
+- **Cancelled bill**: points always go back as points, whatever is chosen for the money (`putPointsBack`). Cancelling a
+  return takes the points again. A Points payment is never left unallocated, or it would read as an advance.
+- **Bill made cheaper**: points come off first; only the rest is kept as advance or handed back.
+- **Payment correction** is refused on a Points payment.
+- **Offline**: a PC that keeps its own copy of the data cannot take points (§11 Q5); one on the website's database can.
+- **Books**: as §7a, decided by the method's kind in `gl.ts` (no `ledger_key`: that names the customer's side).
+- **Reports**: "Loyalty points used" in Profit & loss, by day, by module and by branch. Points are not counted as money
+  collected (dashboard, staff performance, sales summary, day closing); they stay a line of their own by method.
+
 ## 7. Points to wallet
 
 Customer page › Loyalty › **Move to wallet** (permission `loyalty.transfer`), or the customer themselves in the online
@@ -284,7 +307,7 @@ All under the existing customer sign-in (`Authorization: Bearer`, WhatsApp code)
 | Phase | What |
 |---|---|
 | L1 ✅ built 2026-12-07 | Module, settings, category rules, ledger, earning engine on all sale paths, customer Loyalty tab, add / deduct, POS display, bill print fields, permissions, tests |
-| L2 | Points tender on POS / sale screen / Android, cancel / return / refund paths, books (Loyalty rewards ledger) |
+| L2 (repairs ✅ 2027-01-01, §6a) | Points tender on POS / sale screen / Android, cancel / return / refund paths, books (Loyalty rewards ledger) |
 | L3 | Move to wallet (staff), reports, dashboard liability |
 | L4 | Store API (§8) incl. held points on orders, self-service to wallet, openapi + developer pack |
 | L5 | Expiry job + reminders, promotions with dates, offline spending conflicts, past-bills backfill |

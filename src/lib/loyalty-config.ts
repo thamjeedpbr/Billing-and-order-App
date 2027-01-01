@@ -146,3 +146,26 @@ export function maxRedeemPoints(s: Pick<LoyaltySettings, "pointValue" | "minRede
   const step = new Decimal(s.redeemStep);
   return Decimal.max(most.div(step).floor().mul(step), 0);
 }
+
+export type RedeemRules = Pick<LoyaltySettings, "pointValue" | "minRedeem" | "redeemStep" | "maxSharePct">;
+
+/**
+ * The most points that may go on a bill now. `due` = left to pay, `total` = the whole bill, `used` = points money already
+ * on it: the max share holds for the bill as a whole, however many times points are used on it.
+ */
+export function redeemLimit(s: RedeemRules, o: { balance: Decimal.Value; due: Decimal.Value; total: Decimal.Value; used?: Decimal.Value }): Decimal {
+  if (s.maxSharePct <= 0) return new Decimal(0);
+  const room = new Decimal(o.total).minus(new Decimal(o.used ?? 0).mul(100).div(s.maxSharePct));
+  return maxRedeemPoints(s, o.balance, Decimal.max(Decimal.min(o.due, room), 0));
+}
+
+/**
+ * The part of an amount given back that goes back as points: the share of the bill's payments that were points
+ * (`held` of `refundable`), and all of them when everything goes back.
+ */
+export function pointsPart(amount: Decimal.Value, held: Decimal.Value, refundable: Decimal.Value): Decimal {
+  const a = new Decimal(amount), h = new Decimal(held), r = new Decimal(refundable);
+  if (h.lte(0) || r.lte(0) || a.lte(0)) return new Decimal(0);
+  if (a.gte(r.minus(0.005))) return Decimal.min(h, a);
+  return Decimal.min(a.mul(h).div(r).toDecimalPlaces(2), h, a);
+}

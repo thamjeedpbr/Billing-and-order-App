@@ -23,6 +23,9 @@ export function window(f: ReportFilters, col: SQL | string): SQL {
   return parts.length ? sql.join(parts, sql` and `) : sql`true`;
 }
 
+/** Money only (alias `p` on payments): a bill paid with loyalty points brought nothing in (modules/loyalty.md §7a). */
+export const REAL_MONEY = sql`not exists (select 1 from payment_methods lm where lm.id = p.payment_method_id and lm.kind = 'loyalty')`;
+
 /** Same for a plain `date` column (due_date, expiry_date). */
 export function dateWindow(f: ReportFilters, col: string): SQL {
   const c = sql.raw(col);

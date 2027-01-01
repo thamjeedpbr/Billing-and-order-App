@@ -404,6 +404,10 @@ With the Loyalty module on, a repair bill earns points at delivery, at the sales
 Settings › Loyalty points › Points on repairs. The job shows the customer's points and what the delivery gives; the
 delivery receipt prints what was earned. Rules: modules/loyalty.md §5a. Tests: `tests/repair-loyalty.test.ts`.
 
+**Paying with points (2027-01-01, loyalty.md §6a).** Deliver shows "Use points" when the customer has enough; the rest is
+paid as usual or goes on credit. A delivered job that still owes has **Use points** beside Take payment. A refund gives
+the same share back as points, and Edit bill gives points back first. Needs `loyalty.redeem`.
+
 ## Repair CRM (2026-12-28)
 `/repairs/crm` (Repair menu, and a CRM button on the list): every delivered repair, to call the customer, send the feedback message and write down what they said. Mock-up: `docs/mockups/repair-crm.html`.
 - **Who:** `feedback.follow_up` and any view of repair jobs; the Feedback module must be on. Jobs are the ones the user may see (`repairScopeSql`: own branches, a technician only their own). Send message also needs `feedback.ask`.

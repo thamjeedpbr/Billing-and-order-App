@@ -83,6 +83,7 @@ export function CancelSaleDialog({ id, sym, owner = null, onClose, onDone }: { i
         <div className="flex flex-col gap-3">
           {owner && <p className="rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[12.5px] text-accent-2">This bill was made on {ownerName} — only it can cancel it. Sending asks {ownerName}: it shows on Settings › Conflicts on every PC, and is cancelled there as you choose below.</p>}
           <p className="text-[13px]">Stock goes back to the batches it came from. The invoice number stays, marked <b>cancelled</b>. Not possible if items were returned — cancel those returns first.</p>
+          {Number(info?.points ?? 0) > 0.005 && <p className="text-[13px] text-ink-soft">{fmt(info!.points, sym)} was paid with points. Those points go back to the customer.</p>}
           {paid > 0.005 && (<>
             <div className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">{fmt(paid, sym)} was paid on this invoice — what happens to it?</div>
             {opt("refund", "Refund to the customer", <>{fmt(paid, sym)} goes back to {info.walkIn ? "the customer" : info.customer}; it comes off your cash / bank.</>)}

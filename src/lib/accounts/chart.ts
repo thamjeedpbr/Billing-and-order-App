@@ -54,6 +54,8 @@ export const SYS: Record<string, { name: string; group: string }> = {
   discount_allowed: { name: "Discount Allowed", group: "indirect_exp" },
   discount_received: { name: "Discount Received", group: "indirect_income" },
   round_off: { name: "Round Off", group: "indirect_exp" },
+  // loyalty points used to pay (modules/loyalty.md §7a): a cost when they are used, never when they are earned
+  loyalty_rewards: { name: "Loyalty Rewards", group: "indirect_exp" },
   // counted cash at register close minus what the drawer should hold (register.ts) — a shortage is a debit, an excess a credit
   cash_short_excess: { name: "Cash Short / Excess", group: "indirect_exp" },
   // posted by the app at each month's end (services/fixed-assets.ts); a journal may name it too

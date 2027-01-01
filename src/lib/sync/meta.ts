@@ -60,7 +60,7 @@ export type TypedRef = {
 };
 const DOC = "documents", USER = "users";
 export const TYPED_REFS: Record<string, TypedRef[]> = {
-  loyalty_entries: [{ col: "source_id", as: "source_uid", when: "source_type", to: { document: DOC }, wait: true }],
+  loyalty_entries: [{ col: "source_id", as: "source_uid", when: "source_type", to: { document: DOC, payment: "payments" }, wait: true }],
   commission_entries: [{ col: "source_id", as: "source_uid", when: "source_type", to: { document: DOC }, wait: true }],
   attachments: [{ col: "entity_id", as: "entity_uid", when: "entity", to: { repair_job: "repair_jobs", used_device: "product_serials", rental: "rental_orders", contact: "contacts", rental_booking: "rental_bookings", purchase: DOC, staff: USER, staff_document: "staff_documents" } }],
   video_evidence: [{ col: "entity_id", as: "entity_uid", when: "entity", to: { repair_job: "repair_jobs", used_device: "product_serials", rental: "rental_orders" } }],

@@ -1,4 +1,5 @@
 "use client";
+import { pointsPart } from "@/lib/loyalty-config";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -266,19 +267,24 @@ export function RefundModal({ v, sym, methods, accounts = [], onClose }: { v: Re
   const cash = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
   const [amount, setAmount] = useState(max > 0 ? max.toFixed(2) : ""); const [methodId, setMethodId] = useState(String(cash[0]?.id ?? "")); const [accountId, setAccountId] = useState<number | null>(null); const [note, setNote] = useState("");
   const final = v.bill?.status === "final";
+  // a bill partly paid with points: the same share of a refund goes back as points
+  const spent = final ? v.loyalty?.spent : null;
+  const asPoints = spent && Number(amount) > 0 ? pointsPart(amount, spent.held, spent.worth).toNumber() : 0;
+  const cashBack = Math.max(Number(amount || 0) - asPoints, 0);
   const save = () => start(async () => {
     setErr(null);
     const r = await refundJobAction({ jobId: job.id, amount, paymentMethodId: methodId, accountId, note: note || null });
     if (!r.ok) { setErr(r.error.message); return; }
-    toast(r.data.creditNote ? `Refunded — credit note ${r.data.creditNote.docNo}` : "Refunded"); onClose(); router.refresh();
+    toast(r.data.creditNote ? `Refunded — credit note ${r.data.creditNote.docNo}${Number(r.data.asPoints) > 0 ? `, ${fmt(r.data.asPoints, sym)} of it as points` : ""}` : "Refunded"); onClose(); router.refresh();
   });
   return (
     <Modal title={`Refund — ${job.jobNo}`} onClose={onClose}>
       <form className="flex flex-col gap-3 text-[14px]" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <p className="text-[13px] text-ink-soft">{final ? "Comes off the bill as a credit note and is paid out now." : "Given back from the advance."} Up to <b className="text-ink">{fmt(max, sym)}</b>.</p>
         <Field label="Amount" required><Input type="number" min="0" max={max} step="any" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></Field>
-        <Field label="Paid back by"><div className="flex flex-wrap gap-1.5">{cash.map((m) => <Choice key={m.id} on={String(m.id) === methodId} onClick={() => setMethodId(String(m.id))}>{m.name}</Choice>)}</div></Field>
-        <AccountPick methods={cash} accounts={accounts} methodId={Number(methodId) || null} value={accountId} onChange={setAccountId} label="From account" />
+        {asPoints > 0.004 && <p className="rounded-lg bg-zebra px-3 py-2 text-[13px]">Part of the bill was paid with points: <b>{fmt(asPoints, sym)}</b> goes back as points and <b>{fmt(cashBack, sym)}</b> as money.</p>}
+        {cashBack > 0.004 && <><Field label="Paid back by"><div className="flex flex-wrap gap-1.5">{cash.map((m) => <Choice key={m.id} on={String(m.id) === methodId} onClick={() => setMethodId(String(m.id))}>{m.name}</Choice>)}</div></Field>
+        <AccountPick methods={cash} accounts={accounts} methodId={Number(methodId) || null} value={accountId} onChange={setAccountId} label="From account" /></>}
         <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why" /></Field>
         {err && <Alert>{err}</Alert>}
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" variant="danger" disabled={pending || !(Number(amount) > 0) || Number(amount) > max + 0.005 || !methodId}>{pending ? "Saving…" : `Refund ${fmt(Number(amount || 0), sym)}`}</Button></div>

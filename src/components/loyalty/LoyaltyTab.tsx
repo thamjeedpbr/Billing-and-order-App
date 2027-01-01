@@ -47,7 +47,7 @@ export async function LoyaltyTab({ session, contactId, name, member }: { session
               {o.history.map((h) => {
                 const k = KIND[h.kind] ?? { label: h.kind, cls: "bg-zebra" };
                 const p = Number(h.points);
-                const label = h.kind === "earn" && p < 0 ? { label: "Taken back", cls: "bg-stop-soft text-stop" } : h.kind === "adjust" ? { ...k, label: p >= 0 ? "Added" : "Deducted" } : k;
+                const label = h.kind === "earn" && p < 0 ? { label: "Taken back", cls: "bg-stop-soft text-stop" } : h.kind === "adjust" ? { ...k, label: p >= 0 ? "Added" : "Deducted" } : h.kind === "redeem" && p > 0 ? { label: "Given back", cls: "bg-brand-soft text-accent" } : k;
                 return (
                   <tr key={h.id} className="border-t border-line-soft">
                     <td className="whitespace-nowrap px-3 py-2">{fmtDate(h.date, tz)}</td>

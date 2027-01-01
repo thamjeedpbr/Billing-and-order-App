@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { NOT_ASSET, window, localDay, locScope, pick, optionRows, userName, n2, capRows, dayDate } from "@/lib/reports/sql";
+import { NOT_ASSET, REAL_MONEY, window, localDay, locScope, pick, optionRows, userName, n2, capRows, dayDate } from "@/lib/reports/sql";
 import { DISC_EXC } from "./profit";
 
 /**
@@ -291,7 +291,7 @@ async function salesReps(session: Session, f: ReportFilters): Promise<ReportResu
       select p.created_by as user_id, count(*) filter (where p.direction = 'in' and not p.is_refund)::int as payments,
         sum(case when p.direction = 'in' and not p.is_refund then p.amount else 0 end) as taken,
         sum(case when p.direction = 'out' and p.is_refund then p.amount else 0 end) as refunded from payments p
-      where p.business_id = ${bid} and p.deleted_at is null and not p.is_change_return
+      where p.business_id = ${bid} and p.deleted_at is null and not p.is_change_return and ${REAL_MONEY}
         and ((p.direction = 'in' and not p.is_refund) or (p.direction = 'out' and p.is_refund))
         and ${window(f, "p.paid_at")} and ${locScope(session, f, "p.location_id")} group by 1),
     spent as (

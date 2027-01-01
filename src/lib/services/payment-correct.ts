@@ -10,6 +10,7 @@ import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import { assertAccountsMine, inMyLocations } from "@/lib/auth/locations";
 import { editDaysOf, editWindowMessage, inEditWindow } from "@/lib/sale-rules";
+import { pointsPaymentIds } from "./loyalty-pay";
 import { logEvent } from "@/lib/db/log";
 import { localDay } from "@/lib/dates";
 import { moneyAmount } from "@/lib/money-input";
@@ -58,6 +59,7 @@ export async function fixablePayments(db: Pick<Tx, "execute">, session: Session,
       left join cash_registers r on r.id = p.cash_register_id
      where d.id = ${documentId} and d.business_id = ${b.id} and d.type = ${type} and d.status not in ('draft', 'cancelled', 'superseded') and p.deleted_at is null
        and not p.is_refund and p.direction = ${type === "sale" ? "in" : "out"} and p.voucher_id is null and p.transfer_id is null and p.advance_doc_id is null
+       and not exists (select 1 from payment_methods lm where lm.id = p.payment_method_id and lm.kind = 'loyalty')
        and not exists (select 1 from ecom_online_payments o where o.payment_id = p.id)
        and not exists (select 1 from investment_deals i where i.payment_id = p.id and i.status <> 'cancelled')`);
   for (const r of rows) {
@@ -84,6 +86,7 @@ export async function correctPaymentTx(tx: Tx, session: Session, input: CorrectP
 
   const days = editDaysOf(session);
   if (!inEditWindow(p.createdAt, days)) throw new AppError(editWindowMessage(days, "payment"), undefined, "CONFLICT");
+  if ((await pointsPaymentIds(tx, [p.id])).size) throw new AppError("This was paid with points, so it can't be changed here", undefined, "CONFLICT");
   if (p.isRefund || p.direction !== (type === "sale" ? "in" : "out")) throw new AppError("A refund can't be changed here", undefined, "CONFLICT");
   if (p.voucherId || p.transferId) throw new AppError("This payment was entered in the Money window — cancel its voucher there instead", undefined, "CONFLICT");
   if (p.advanceDocId) throw new AppError("This advance has a tax invoice sent to ZATCA, so it can't be changed", undefined, "CONFLICT");

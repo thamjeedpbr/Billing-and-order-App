@@ -19,6 +19,7 @@ import { queueAspTx } from "./asp";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { assertRefundCap } from "./refund-cap";
 import { returnValue } from "@/lib/return-value";
+import { returnPointsTx } from "./loyalty-pay";
 
 /**
  * Credit notes (sale_return) and debit notes (purchase_return) against their invoice / purchase: create and cancel.
@@ -137,14 +138,19 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
       coalesce((select sum(amount) from payment_allocations where document_id = ${sale.id}), 0) as received,
       coalesce((select sum(pa.amount) from payment_allocations pa join documents r on r.id = pa.document_id where r.parent_id = ${sale.id} and r.type = 'sale_return' and r.status = 'final' and r.id <> ${ret.id}), 0) as refunded`);
     const refundable = Decimal.max(new Decimal(money[0]?.received ?? 0).minus(money[0]?.refunded ?? 0), 0);
-    assertRefundCap(session, totals.grandTotal);
     if (new Decimal(totals.grandTotal).gt(refundable.plus(0.005))) throw new AppError(`Only ${refundable.toFixed(2)} was received on this invoice — untick "refund now"; the rest is credited to the customer's account`, "refundNow");
+    // what was paid with points goes back as points, in proportion; the rest is the money handed back now
+    const asPoints = await returnPointsTx(tx, session, { sale, noteId: ret.id, noteNo: ret.docNo, amount: totals.grandTotal, at });
+    const cash = new Decimal(totals.grandTotal).minus(asPoints);
+    assertRefundCap(session, cash);
     // cash handed back leaves the cashier's drawer: the refund belongs to the open register (day-close variance)
     const reg = await openRegisterFor(tx, session.user.id);
     await assertAccountsMine(tx, session, [input.accountId]);
-    const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: sale.locationId, contactId: sale.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? rm?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: totals.grandTotal, paidAt: at, isRefund: true, note: `Refund ${ret.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
-    await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: ret.id, amount: totals.grandTotal });
-  }
+    if (cash.gt(0.004)) {
+      const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: sale.locationId, contactId: sale.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? rm?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: cash.toFixed(4), paidAt: at, isRefund: true, note: `Refund ${ret.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
+      await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: ret.id, amount: cash.toFixed(4) });
+    }
+  } else await returnPointsTx(tx, session, { sale, noteId: ret.id, noteNo: ret.docNo, amount: totals.grandTotal, afterDue: true, at });
   // The credit note clears what is still owed on the invoice; the rest is the customer's open credit.
   await applyReturnCredit(tx, ret.id, sale.id);
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale_return", entityId: ret.id, action: "created", changes: { sale: sale.id, total: totals.grandTotal } });

@@ -564,7 +564,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## Loyalty points — L1, 2026-12-07 — modules/loyalty.md
 - Optional module `loyalty` (migration 0091: `loyalty_rules`, `loyalty_entries`, `contacts.loyalty_member`). Settings › Loyalty points (rate per amount, count before / after tax, earn when billed or paid, rounding, minimum bill, channels, everyone / members, point value, minimum to redeem, steps, max share of a bill, print on bill); category / sub-category rules (replace or extra, dates). Points start from the first save of the settings (no backfill).
 - Earning engine `syncDocumentLoyalty` (sync-to-target, rates frozen on the bill) runs wherever commissions sync: bill save / edit / cancel, returns, notes, merge, repair delivery, rentals, payments (refreshPaid). Customer page Loyalty tab (history, add / deduct with a reason, membership), points on the POS customer chip and picker, "You earned N points" on thermal / A4 / Saudi receipts. Keys `loyalty.*` (run `pnpm db:seed`). Tests: `tests/loyalty.test.ts`.
-- Not yet (L2–L5): paying with points (POS multi-pay) and its books entry (Loyalty rewards expense), move to wallet, reports, Store API, expiry.
+- **Paying with points on repair bills, 2027-01-01** (modules/loyalty.md §6a): at Deliver and on a delivered job that still owes; given back as points on refund, return, cancel and a cheaper bill; Loyalty Rewards expense in the books and the profit reports. `services/loyalty-pay.ts`, no migration. Tests: `tests/repair-points-pay.test.ts`.
+- Not yet: paying with points on the POS, sale screen and Android (rest of L2), move to wallet, points reports, Store API, expiry (L3–L5).
 
 ## Google Drive backups: set-up page and restore — 2026-12-17 — docs/38 §14
 - Super admin › Devices & connections › **Google Drive backups**: the steps, and our Google client. PCs get it with their hourly check, so no desktop release is needed for a change.

@@ -14,11 +14,13 @@ import { returnValue } from "@/lib/return-value";
 type Opt = { id: number; name: string };
 type Method = Opt & { kind?: string | null; defaultAccountId?: number | null };
 export type RetLine = { lineId: number; lineNo: number; name: string; sku: string; unit: string; lot: string | null; sold: string; returned: string; unitPriceInc: string; /** serials sold on the line and not back yet */ units?: string[] };
-export function SaleReturnForm({ saleId, docNo, customer, bill, lines: init, methods, accounts, sym, canRefund, paid = null }: { saleId: number; docNo: string; customer: string; lines: RetLine[]; methods: Method[]; accounts: Opt[]; sym: string; canRefund: boolean;
+export function SaleReturnForm({ saleId, docNo, customer, bill, lines: init, methods, accounts, sym, canRefund, paid = null, points = false }: { saleId: number; docNo: string; customer: string; lines: RetLine[]; methods: Method[]; accounts: Opt[]; sym: string; canRefund: boolean;
   /** the bill's items total and bill-level discount: a return gives up its share of that discount (as the server posts it) */
   bill: { subtotal: string; discountAmount: string };
   /** Money the customer actually paid on the bill (not credit notes set against it); null = not known, refund allowed. */
-  paid?: number | null }) {
+  paid?: number | null;
+  /** part of the bill was paid with loyalty points: the same share of a return goes back as points */
+  points?: boolean }) {
   const [state, formAction, pending] = useActionState(saleReturnFormAction.bind(null, saleId), null);
   const { ask, confirmDialog } = useConfirm();
   const router = useRouter();
@@ -66,6 +68,7 @@ export function SaleReturnForm({ saleId, docNo, customer, bill, lines: init, met
           <SideSection title="Refund">
             <Checkbox name="refundNow" label="Refund money now" checked={refund} onChange={(e) => setRefund(e.target.checked)} disabled={!refundable} />
             {canRefund && !refundable && <p className="text-[12px] text-ink-soft">Nothing was paid on this bill, so there is no money to refund.</p>}
+            {points && <p className="text-[12px] text-ink-soft">Part of this bill was paid with points. The same share of the return goes back as points, the rest as money.</p>}
             {refundTooBig && <p className="text-[12px] font-medium text-stop">Only {fmt(refundCap ?? 0, sym)} was paid on this bill — the refund can&apos;t be more than that.</p>}
             {refund ? <><Field label="Refund via" required><Select name="paymentMethodId" required value={methodId} onChange={(e) => pickMethod(e.target.value)}>{moneyMethods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field><Field label="From account" hint="Where the money leaves from"><Select name="accountId" value={accountId} onChange={(e) => setAccountId(e.target.value)}><option value="">—</option>{accounts.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field></> : <p className="text-[12px] text-ink-soft">Otherwise the credit note reduces what the customer owes (or stays as credit on account).</p>}
           </SideSection>

@@ -133,6 +133,8 @@ export const paymentMethods = simple({
   ],
   schema: z.object({ name: z.string().trim().min(1), code: z.string().trim().min(1).regex(/^[a-z0-9_]+$/, "lowercase letters, digits, underscore"), kind: z.string().min(1), accountTypeId: nullableInt, defaultAccountId: nullableInt, isCash: z.boolean(), requiresReference: z.boolean(), referenceLabel: z.string().nullable(), allowedInPos: z.boolean(), allowedInPurchase: z.boolean(), sortOrder: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int()), isActive: z.boolean() }),
   columns: [{ key: "name", label: "Payment method", sub: ["code", "kind"] }, { key: "isCash", label: "Cash drawer", badge: { yes: "counts as cash", yesTone: "green" } }, { key: "allowedInPos", label: "POS", badge: { yes: "shown at POS", no: "back office only", yesTone: "blue" } }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
+  // Points is the app's own (services/loyalty-pay.ts): not listed, so it can't be renamed, switched on or removed
+  scope: () => sql`${s.paymentMethods.kind} <> 'loyalty'`,
   searchColumns: [s.paymentMethods.name, s.paymentMethods.code], orderBy: { column: s.paymentMethods.sortOrder },
 });
 

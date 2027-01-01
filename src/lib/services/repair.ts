@@ -15,7 +15,7 @@ import { claimCounts, claimRowsSql, jobClaims } from "./repair-claims";
 import { seal, open } from "@/lib/db/secret-box";
 import { issueStock, addCostToLayer, stockTargetsFor, type Tx } from "./stock";
 import { saveSaleTx, saleSchema, paymentSchema, cancelSaleTx, editFinalSaleTx, saleTotalTx, type SaleInput, requireAccounts } from "./sale-post";
-import { storedPriceMode } from "./documents";
+import { refreshPaid, storedPriceMode } from "./documents";
 import { nextNumber } from "./numbering";
 import { newPublicToken, serviceProduct, ownShopContact, takeMoney } from "./shop-common";
 import { jobAdvance, JOB_REFUNDS_SQL } from "./repair-money";
@@ -27,6 +27,9 @@ import { finalBillEditState } from "./bill-edit-state";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { repairLoyalty } from "./loyalty";
+import { checkPointsTx, pointsAllocated, pointsOnBill, pointsShareOf, returnPointsTx, spendPointsTx } from "./loyalty-pay";
+import { fmtPts, pointsPart } from "@/lib/loyalty-config";
+import { assertOpenPeriod } from "./period-lock";
 import { hasSignature } from "./attachments";
 import { logEvent as auditLog } from "@/lib/db/log";
 import { autoFeedbackTx } from "./feedback";
@@ -183,6 +186,7 @@ export const jobDiscountSchema = z.object({ jobId: z.coerce.number().int(), disc
 export const removeLineSchema = z.object({ jobId: z.coerce.number().int(), lineId: z.coerce.number().int(), reason: optText(300) });
 /** The warranty step of Deliver: days from the delivery day, or an explicit last day; nothing sent = the Settings default. */
 const warrantyIn = { warrantyDays: optInt.default(null), warrantyUntil: optDate, warrantyNote: optText(500) };
+const pointsIn = z.coerce.number({ message: "Enter the points to use" }).min(0, "Can't be negative").max(1_000_000_000);
 export const deliverSchema = z.object({
   jobId: z.coerce.number().int(), payments: moneyLinesSchema, ...warrantyIn,
   /** handed back earlier than now (repair.backdate) */
@@ -191,7 +195,11 @@ export const deliverSchema = z.object({
   resolved: z.boolean().optional(),
   /** set the job discount at Deliver (repair.discount); left out = keep the job's discount */
   discountType: discType.optional(), discountValue: discValue.optional(),
+  /** loyalty points the customer pays with (loyalty.redeem); `payments` covers the rest */
+  points: pointsIn.default(0),
 });
+/** Pay part of what is still owed on a delivered job with points. */
+export const payPointsSchema = z.object({ jobId: z.coerce.number().int(), points: pointsIn.refine((v) => v > 0, "Enter the points to use") });
 /** Edit bill on a delivered job: every line the bill has now is either in `lines` or in `removed`, so a stale page can't drop one unseen. */
 export const editBillSchema = z.object({
   jobId: z.coerce.number().int(),
@@ -1092,18 +1100,36 @@ export async function deliver(tx: Tx, session: Session, input: z.infer<typeof de
   if (job.saleDocumentId) {
     const lines = (await currentLines(tx, job)).map((l) => l.input);
     const walletAmount = (await batchAdvanceLeft(tx, job)).toNumber();
-    const r = await saveSaleTx(tx, session, saleSchema.parse({ id: job.saleDocumentId, status: "final", subType: "repair", ...(job.commissionAgentId && agentModeOf(session.business!.settings) !== "logged_in_user" ? { commissionAgentId: job.commissionAgentId } : {}), contactId: job.contactId, locationId: job.locationId, notes: `Repair job ${job.jobNo}`, lines, ...headerDiscount(job), payments: input.payments, walletAmount, walletPrefer: { refType: "repair_job", refIds: await sameBatchIds(tx, job) } }));
+    const r = await saveSaleTx(tx, session, saleSchema.parse({ id: job.saleDocumentId, status: "final", subType: "repair", ...(job.commissionAgentId && agentModeOf(session.business!.settings) !== "logged_in_user" ? { commissionAgentId: job.commissionAgentId } : {}), contactId: job.contactId, locationId: job.locationId, notes: `Repair job ${job.jobNo}`, lines, ...headerDiscount(job), payments: input.payments, walletAmount, walletPrefer: { refType: "repair_job", refIds: await sameBatchIds(tx, job) } }), { points: input.points });
     await stampCosts(tx, job, r.id, lines, fromDay); // part warranties start on the delivery day
     bill = { id: r.id, docNo: r.docNo, due: r.due, wallet: r.wallet };
-  } else if (input.payments.length) throw new AppError("This job has no bill — nothing to collect", "payments");
+  } else if (input.payments.length || input.points) throw new AppError("This job has no bill — nothing to collect", "payments");
   const warrantyUntil = input.warrantyUntil ?? (days > 0 ? addDays(fromDay, days) : null);
   const warrantyNote = input.warrantyNote ?? null;
   const resolved = input.resolved ?? job.isResolved ?? true;
   await tx.update(s.repairJobs).set({ status: "delivered", deliveredAt: at ?? new Date(), deliveredBy: session.user.id, warrantyUntil, warrantyNote, isResolved: resolved, updatedAt: new Date() }).where(eq(s.repairJobs.id, job.id));
-  await logEvent(tx, session, job, "delivered", [bill ? `Billed ${bill.docNo}` : "Delivered — no charge", warrantyUntil ? `warranty till ${warrantyUntil}` : "no warranty", resolved ? null : "not resolved"].filter(Boolean).join(" · "), at);
+  await logEvent(tx, session, job, "delivered", [bill ? `Billed ${bill.docNo}` : "Delivered — no charge", bill && input.points ? `${fmtPts(input.points)} points used` : null, warrantyUntil ? `warranty till ${warrantyUntil}` : "no warranty", resolved ? null : "not resolved"].filter(Boolean).join(" · "), at);
   if (bill) await syncDocumentCommissions(tx, session, bill.id); // the technician's commission (modules/commissions.md)
   await autoFeedbackTx(tx, session.business!, "repair", job.id, session.user.id); // docs/30 §3 (module and setting decide)
   return { status: "delivered" as const, bill, warrantyUntil, warrantyNote };
+}
+
+/** Use the customer's points on what is still owed on a delivered job's bill (sale.add_payment + loyalty.redeem). */
+export async function payWithPoints(tx: Tx, session: Session, input: z.infer<typeof payPointsSchema>) {
+  const job = await loadJob(tx, session, input.jobId);
+  if (!can(session, "sale.add_payment")) throw new AppError("You need permission: sale.add_payment");
+  const [doc] = job.saleDocumentId ? await tx.select().from(s.documents).where(and(eq(s.documents.id, job.saleDocumentId), eq(s.documents.businessId, job.businessId), eq(s.documents.type, "sale"), eq(s.documents.status, "final"))).for("update") : [];
+  if (!doc?.contactId) throw new AppError("This job has no bill to pay", undefined, "CONFLICT");
+  const due = new Decimal(doc.grandTotal).minus(doc.paidTotal);
+  if (due.lte(0.004)) throw new AppError("Nothing is owed on this bill", undefined, "CONFLICT");
+  const at = new Date();
+  await assertOpenPeriod(tx, job.businessId, at, { id: doc.locationId });
+  const p = await checkPointsTx(tx, session, { contactId: doc.contactId, points: input.points, due, total: doc.grandTotal, used: (await pointsOnBill(tx, job.businessId, doc.id)).value });
+  await spendPointsTx(tx, session, { documentId: doc.id, contactId: doc.contactId, locationId: doc.locationId, points: p.points, value: p.value, at });
+  await refreshPaid(tx, doc.id);
+  await syncDocumentCommissions(tx, session, doc.id); // the part paid with points earns none
+  await logEvent(tx, session, job, null, `${fmtPts(p.points)} points used — ${p.value.toFixed(2)} paid on ${doc.docNo}`);
+  return { points: p.points.toString(), value: p.value.toFixed(2), due: Decimal.max(due.minus(p.value), 0).toFixed(2) };
 }
 
 /**
@@ -1156,7 +1182,8 @@ export async function editWarranty(tx: Tx, session: Session, input: z.infer<type
  *   refund of held money (settle-post refundContactTx) — the wallet drops by the same amount.
  * - Bill final (delivered, or an inspection bill): a money-only credit note against that bill, paid out at once
  *   (settle-post moneyReturnTx) — capped at what was received on the bill less what was already given back on it.
- * Either way the refund payment is tagged to the job, so the job shows what was refunded.
+ * Either way the refund payment is tagged to the job, so the job shows what was refunded. On a bill partly paid with
+ * points, the same share of the refund goes back as points (loyalty-pay.ts returnPointsTx); only the rest is money.
  */
 export async function refundJob(tx: Tx, session: Session, input: z.infer<typeof refundSchema>) {
   const job = await loadJob(tx, session, input.jobId);
@@ -1173,20 +1200,25 @@ export async function refundJob(tx: Tx, session: Session, input: z.infer<typeof 
   if (fromAdvance.gt(0.004)) {
     await refundContactTx(tx, session, { contactId: job.contactId, side: "customer", amount: fromAdvance.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, paidAt: new Date().toISOString(), referenceNo: null, note, documentId: null }, { locationId: job.locationId });
   }
+  let asPoints = new Decimal(0);
   if (fromBill.gt(0.004) && doc) {
+    const share = await pointsShareOf(tx, job.businessId, doc.id);
+    const cash = fromBill.minus(pointsPart(fromBill, share.held, share.worth));
     const r = await moneyReturnTx(tx, session, { contactId: job.contactId, side: "customer", amount: fromBill.toNumber(), docDate: new Date().toISOString(), note,
-      payNow: [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: fromBill.toNumber(), referenceNo: null }] }, { locationId: job.locationId });
+      payNow: cash.gt(0.004) ? [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: cash.toNumber(), referenceNo: null }] : null }, { locationId: job.locationId });
     // the note belongs to the job bill: later returns on the bill count it, and the commission follows (commissions.ts)
     await tx.update(s.documents).set({ parentId: doc.id, locationId: job.locationId }).where(and(eq(s.documents.id, r.id), eq(s.documents.businessId, job.businessId)));
+    asPoints = await returnPointsTx(tx, session, { sale: { id: doc.id, contactId: job.contactId, locationId: job.locationId }, noteId: r.id, noteNo: r.docNo, amount: fromBill, at: new Date(), refType: "repair_job", refId: job.id });
+    if (asPoints.gt(0)) await refreshPaid(tx, r.id);
     await syncDocumentCommissions(tx, session, doc.id);
     creditNote = { id: r.id, docNo: r.docNo };
   }
   // tag the refund payment(s) just made to this job (found by the note this refund wrote)
   await tx.update(s.payments).set({ refType: "repair_job", refId: job.id, locationId: job.locationId })
     .where(and(eq(s.payments.businessId, job.businessId), eq(s.payments.contactId, job.contactId), eq(s.payments.isRefund, true), eq(s.payments.note, note), isNull(s.payments.refType), eq(s.payments.createdBy, session.user.id)));
-  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "refunded", changes: { amount: amount.toFixed(2), note: input.note, creditNote: creditNote?.docNo ?? null, fromAdvance: fromAdvance.toFixed(2), fromBill: fromBill.toFixed(2) } });
-  await logEvent(tx, session, job, null, `Refund ${amount.toFixed(2)} given back${creditNote ? ` (credit note ${creditNote.docNo})` : " from the advance"}${input.note ? ` — ${input.note}` : ""}`);
-  return { amount: amount.toFixed(2), creditNote, left: Decimal.max(m.refundable.minus(amount), 0).toFixed(2) };
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "refunded", changes: { amount: amount.toFixed(2), note: input.note, creditNote: creditNote?.docNo ?? null, fromAdvance: fromAdvance.toFixed(2), fromBill: fromBill.toFixed(2), ...(asPoints.gt(0) ? { asPoints: asPoints.toFixed(2) } : {}) } });
+  await logEvent(tx, session, job, null, `Refund ${amount.toFixed(2)} given back${asPoints.gt(0) ? `, ${asPoints.toFixed(2)} of it as points` : ""}${creditNote ? ` (credit note ${creditNote.docNo})` : " from the advance"}${input.note ? ` — ${input.note}` : ""}`);
+  return { amount: amount.toFixed(2), /** the part given back as points */ asPoints: asPoints.toFixed(2), creditNote, left: Decimal.max(m.refundable.minus(amount), 0).toFixed(2) };
 }
 
 /**
@@ -1271,8 +1303,10 @@ export async function billEditState(session: Session, job: Pick<Job, "status" | 
 /** What Edit bill would do: the new total, and what is left to collect or was paid too much. Nothing is saved. */
 export async function previewBillEdit(tx: Tx, session: Session, input: z.infer<typeof editBillSchema>) {
   const b = await editedBill(tx, session, input);
-  const diff = b.total.minus(b.doc.paidTotal);
-  return { changed: b.said.length > 0, was: new Decimal(b.doc.grandTotal).toFixed(2), total: b.total.toFixed(2), due: Decimal.max(diff, 0).toFixed(2), over: Decimal.max(diff.neg(), 0).toFixed(2), warnings: b.warnings };
+  const diff = b.total.minus(b.doc.paidTotal), over = Decimal.max(diff.neg(), 0);
+  // points come off first and go back as points (sale-post editFinalSaleTx): only the rest is money paid too much
+  const asPoints = over.gt(0) ? Decimal.min(over, await pointsAllocated(tx, b.doc.id)) : new Decimal(0);
+  return { changed: b.said.length > 0, was: new Decimal(b.doc.grandTotal).toFixed(2), total: b.total.toFixed(2), due: Decimal.max(diff, 0).toFixed(2), over: over.minus(asPoints).toFixed(2), asPoints: asPoints.toFixed(2), warnings: b.warnings };
 }
 
 /**
@@ -1295,9 +1329,9 @@ export async function editBill(tx: Tx, session: Session, input: z.infer<typeof e
     refunded = back.amount;
   }
   const kept = over.minus(refunded).toFixed(2);
-  const money = [Number(refunded) > 0 ? `${refunded} given back` : null, Number(kept) > 0 ? `${kept} kept as advance` : null].filter(Boolean);
+  const money = [Number(refunded) > 0 ? `${refunded} given back` : null, Number(kept) > 0 ? `${kept} kept as advance` : null, Number(r.pointsBack) > 0 ? `${r.pointsBack} given back as points` : null].filter(Boolean);
   await logEvent(tx, session, job, null, [`Bill ${r.docNo} changed: ${new Decimal(b.doc.grandTotal).toFixed(2)} → ${new Decimal(r.grandTotal).toFixed(2)}`, ...b.said, ...money, input.note].filter(Boolean).join(" · "));
-  return { docNo: r.docNo, total: r.grandTotal, due: r.due, change: r.change, kept, refunded, warnings: b.warnings };
+  return { docNo: r.docNo, total: r.grandTotal, due: r.due, change: r.change, kept, refunded, pointsBack: r.pointsBack, warnings: b.warnings };
 }
 
 /** Internal (refurbish) job: nothing is billed — the parts leave stock and their cost plus labour goes onto the phone. */

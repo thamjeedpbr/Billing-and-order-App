@@ -28,6 +28,7 @@ import { refundVoidedAdvancesTx } from "./advance-post";
 import { freezePrintChoice } from "./print-templates";
 import { queueAspTx } from "./asp";
 import { logEvent } from "@/lib/db/log";
+import { checkPointsTx, pointsPaymentIds, spendPointsTx } from "./loyalty-pay";
 import { assertMyLocation, assertAccountsMine } from "@/lib/auth/locations";
 import { accountOpenTo, branchRule } from "@/lib/payments/branch-accounts";
 import { branchSetups } from "./branch-accounts";
@@ -382,6 +383,8 @@ export async function paymentMethodsFor(tx: Tx, bid: number, payments: SaleInput
   const rows = await tx.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, code: s.paymentMethods.code, defaultAccountId: s.paymentMethods.defaultAccountId, accountTypeId: s.paymentMethods.accountTypeId }).from(s.paymentMethods)
     .where(and(eq(s.paymentMethods.businessId, bid), inArray(s.paymentMethods.id, payments.map((p) => p.paymentMethodId))));
   if (payments.some((p) => !rows.find((m) => m.id === p.paymentMethodId))) throw new AppError("Unknown payment method", "payments");
+  // points are never picked like money: loyalty-pay.ts takes them, with its own checks, and gives them back as points
+  if (rows.some((m) => m.kind === "loyalty")) throw new AppError("Points can't be picked here. Choose how the money is paid", "payments");
   const setups = opts.anyBranch ? [] : await branchSetups(tx, bid);
   const here = setups.find((b) => b.id === Number(opts.locationId));
   if (here) for (const m of rows) {
@@ -464,8 +467,9 @@ export async function signSaleTx(tx: Tx, session: Session, docId: number) {
  * `opts.unnumbered`: a new final bill that is merged into another in the same transaction takes no number (no gap in the register).
  * `opts.signLater`: don't sign for ZATCA yet — the caller moves money onto the bill first (an order's deposit, whose
  * advance invoice the bill must deduct — docs/36 Phase B2) and then calls signSaleTx.
+ * `opts.points`: loyalty points the customer pays with (modules/loyalty.md §6): checked here, and part of what is paid.
  */
-export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opts: { unnumbered?: boolean; signLater?: boolean } = {}) {
+export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opts: { unnumbered?: boolean; signLater?: boolean; points?: number } = {}) {
   const bid = session.business!.id;
   if (input.id && input.status === "final") {
     const [cur] = await tx.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
@@ -498,7 +502,12 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   const wallet = input.status === "final" && input.walletAmount > 0 && !contact.isDefault
     ? Decimal.min(new Decimal(input.walletAmount), await spendableWallet(tx, contact.id), Decimal.max(new Decimal(totals.grandTotal).minus(input.advancePaid || 0), 0))
     : new Decimal(0);
-  const prepaid = new Decimal(input.advancePaid || 0).plus(wallet);
+  const held = new Decimal(input.advancePaid || 0).plus(wallet);
+  // points pay part of what is left after the advance; the money covers the rest
+  const points = input.status === "final" && opts.points
+    ? await checkPointsTx(tx, session, { contactId: contact.id, points: opts.points, due: Decimal.max(new Decimal(totals.grandTotal).minus(held), 0), total: totals.grandTotal })
+    : null;
+  const prepaid = held.plus(points?.value ?? 0);
   const paying = input.payments.reduce((a, p) => {
     const m = methodRows.find((k) => k.id === p.paymentMethodId);
     return m?.kind === "credit" ? a : a.plus(p.amount);
@@ -591,6 +600,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   const warnings: string[] = creditWarning ? [creditWarning] : [];
   if (final) {
     warnings.push(...(await postStock(tx, session, docId, lineIds, lines, input, at)));
+    if (points) await spendPointsTx(tx, session, { documentId: docId, contactId: header.contactId, locationId: input.locationId, points: points.points, value: points.value, at });
     const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId, laneId: header.laneId, tripId: header.tripId }, input.payments, methodRows, totals.grandTotal, at, registerId, prepaid);
     change = pr.change; dueOut = pr.due;
     // Billed on a running round: that shop has been called on, the same as taking money there (trips.collectAtStop).
@@ -740,9 +750,10 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
  * customer's unallocated advance.
  */
 export async function voidDocumentPayments(tx: Tx, documentId: number, session: Session): Promise<string> {
+  await putPointsBack(tx, documentId, session);
   // Taken from the wallet (an earlier advance) → back to the wallet, never deleted with this document.
   const fromWallet = await walletPaymentIds(tx, documentId);
-  const allocs = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, documentId)).returning({ paymentId: s.paymentAllocations.paymentId, amount: s.paymentAllocations.amount });
+  const allocs = await tx.delete(s.paymentAllocations).where(and(eq(s.paymentAllocations.documentId, documentId), MONEY_ONLY)).returning({ paymentId: s.paymentAllocations.paymentId, amount: s.paymentAllocations.amount });
   if (!allocs.length) return "0.00";
   const ids = [...new Set(allocs.map((a) => a.paymentId))];
   const shared = new Set((await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(inArray(s.paymentAllocations.paymentId, ids))).map((r) => r.paymentId));
@@ -761,6 +772,21 @@ export async function voidDocumentPayments(tx: Tx, documentId: number, session: 
   return allocs.filter((a) => sole.includes(a.paymentId)).reduce((x, a) => x.plus(a.amount), new Decimal(0)).toFixed(2);
 }
 
+/** Allocations of money only: points that paid a document are handled by putPointsBack. */
+const MONEY_ONLY = sql`not exists (select 1 from payments lp join payment_methods lm on lm.id = lp.payment_method_id where lp.id = ${s.paymentAllocations.paymentId} and lm.kind = 'loyalty')`;
+
+/** Loyalty points that paid this document go back as points, whatever is chosen for the money. Returns their value. */
+async function putPointsBack(tx: Tx, documentId: number, session: Session): Promise<Decimal> {
+  const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId, amount: s.paymentAllocations.amount }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, documentId));
+  const points = await pointsPaymentIds(tx, allocs.map((a) => a.paymentId));
+  const back = new Map(allocs.filter((a) => points.has(a.paymentId)).map((a) => [a.paymentId, new Decimal(a.amount)]));
+  if (!back.size) return new Decimal(0);
+  await tx.delete(s.paymentAllocations).where(and(eq(s.paymentAllocations.documentId, documentId), inArray(s.paymentAllocations.paymentId, [...back.keys()])));
+  const [doc] = await tx.select({ docNo: s.documents.docNo }).from(s.documents).where(eq(s.documents.id, documentId));
+  await reversePaymentsTx(tx, session, documentId, back, `${doc?.docNo ?? `#${documentId}`} cancelled`);
+  return [...back.values()].reduce((a, v) => a.plus(v), new Decimal(0));
+}
+
 /** What happens to the money on an invoice that is cancelled: handed back, kept as the customer's advance, or set against their other open invoices. */
 export type ReleaseMode = "refund" | "advance" | "apply";
 
@@ -768,14 +794,15 @@ export type ReleaseMode = "refund" | "advance" | "apply";
  * Take an invoice's payments off it. `refund` voids the payments that paid only this invoice (the money went back);
  * `advance` leaves them with the customer unallocated — their balance already reads it as credit, because balances
  * come from documents and payments, not allocations; `apply` does the same, then sets the freed money against their
- * other open invoices oldest-first. A walk-in has no account, so only a refund is possible.
+ * other open invoices oldest-first. A walk-in has no account, so only a refund is possible. Points always go back as points.
  */
 export async function releaseDocumentPayments(tx: Tx, doc: { id: number; contactId: number | null; type?: "sale" | "purchase" }, mode: ReleaseMode, walkIn: boolean, session: Session) {
-  const paid = await tx.select({ amount: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, doc.id));
+  const paid = await tx.select({ amount: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(and(eq(s.paymentAllocations.documentId, doc.id), MONEY_ONLY));
   const total = new Decimal(paid[0]?.amount ?? 0);
   if (mode === "refund" || total.lte(0.005)) return { refunded: await voidDocumentPayments(tx, doc.id, session), applied: "0.00", kept: "0.00" };
   if (walkIn || !doc.contactId) throw new AppError(doc.type === "purchase" ? "This purchase has no supplier — the money can only be refunded" : "A walk-in customer has no account — the money can only be refunded");
-  const freed = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, doc.id)).returning({ paymentId: s.paymentAllocations.paymentId });
+  await putPointsBack(tx, doc.id, session);
+  const freed = await tx.delete(s.paymentAllocations).where(and(eq(s.paymentAllocations.documentId, doc.id), MONEY_ONLY)).returning({ paymentId: s.paymentAllocations.paymentId });
   const applied = mode === "apply" ? await applyUnallocated(tx, doc.contactId, [...new Set(freed.map((f) => f.paymentId))], doc.id, doc.type ?? "sale") : new Decimal(0);
   return { refunded: 0, applied: applied.toFixed(2), kept: total.minus(applied).toFixed(2) };
 }
@@ -881,13 +908,16 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   await saveMarginLines(tx, bid, d.id, lineIds, margins);
   await postStock(tx, session, d.id, lineIds, lines, input, at);
   // 5. money: paid above the new total → trim the newest allocations; the rest of those payments is the customer's advance
-  let advance = new Decimal(0);
+  let advance = new Decimal(0), pointsBack = new Decimal(0);
   if (paid.gt(total.plus(0.005))) {
     let excess = paid.minus(total);
     const handBack = new Map<number, Decimal>();
     const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId, amount: s.paymentAllocations.amount }).from(s.paymentAllocations)
       .innerJoin(s.payments, eq(s.payments.id, s.paymentAllocations.paymentId)).where(eq(s.paymentAllocations.documentId, d.id))
       .orderBy(sql`${s.payments.paidAt} desc`, sql`${s.payments.id} desc`);
+    // points come off first and go back as points, so as little money as possible moves
+    const points = await pointsPaymentIds(tx, allocs.map((a) => a.paymentId));
+    allocs.sort((a, b) => Number(points.has(b.paymentId)) - Number(points.has(a.paymentId)));
     for (const a of allocs) {
       if (excess.lte(0.005)) break;
       const cut = Decimal.min(new Decimal(a.amount), excess);
@@ -895,8 +925,10 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
       if (cut.gte(new Decimal(a.amount).minus(0.00005))) await tx.delete(s.paymentAllocations).where(key);
       else await tx.update(s.paymentAllocations).set({ amount: new Decimal(a.amount).minus(cut).toFixed(4) }).where(key);
       // A walk-in has no account to hold an advance: the difference is handed back (below)
-      if (contact.isDefault) handBack.set(a.paymentId, (handBack.get(a.paymentId) ?? new Decimal(0)).plus(cut));
-      excess = excess.minus(cut); advance = advance.plus(cut);
+      const isPoints = points.has(a.paymentId);
+      if (contact.isDefault || isPoints) handBack.set(a.paymentId, (handBack.get(a.paymentId) ?? new Decimal(0)).plus(cut));
+      excess = excess.minus(cut);
+      if (isPoints) pointsBack = pointsBack.plus(cut); else advance = advance.plus(cut);
     }
     // ... by a refund payment today on this cashier's register; the original payment is left as it was taken. Both are
     // parked on the revision record (out of the books, like the old lines), so neither reads as a free advance.
@@ -914,8 +946,8 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
     const r = await postPayments(tx, session, d.id, { locationId: d.locationId!, contactId: header.contactId!, laneId: d.laneId, tripId: d.tripId }, input.payments, methodRows, totals.grandTotal, new Date(), reg?.id ?? null, now?.paidTotal ?? 0);
     change = r.change;
   }
-  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "edited", changes: { docNo: d.docNo, revisionId: rev!.id, before: { grandTotal: d.grandTotal, contactId: d.contactId }, after: { grandTotal: totals.grandTotal, contactId: header.contactId }, collected: collect.toFixed(2), [contact.isDefault ? "refunded" : "keptAsAdvance"]: advance.toFixed(2) } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "edited", changes: { docNo: d.docNo, revisionId: rev!.id, before: { grandTotal: d.grandTotal, contactId: d.contactId }, after: { grandTotal: totals.grandTotal, contactId: header.contactId }, collected: collect.toFixed(2), [contact.isDefault ? "refunded" : "keptAsAdvance"]: advance.toFixed(2), ...(pointsBack.gt(0) ? { pointsBack: pointsBack.toFixed(2) } : {}) } });
   await syncDocumentCommissions(tx, session, d.id);
   const [after] = await tx.select({ paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, d.id));
-  return { id: d.id, docNo: d.docNo, grandTotal: totals.grandTotal, change, due: Decimal.max(total.minus(after?.paidTotal ?? 0), 0).toFixed(2), status: "final" as const, tokenNo: d.tokenNo, registerId: null as number | null, contactId: header.contactId, keptAsAdvance: contact.isDefault ? "0.00" : advance.toFixed(2), refunded: contact.isDefault ? advance.toFixed(2) : "0.00", wallet: "0.00" };
+  return { id: d.id, docNo: d.docNo, grandTotal: totals.grandTotal, change, due: Decimal.max(total.minus(after?.paidTotal ?? 0), 0).toFixed(2), status: "final" as const, tokenNo: d.tokenNo, registerId: null as number | null, contactId: header.contactId, keptAsAdvance: contact.isDefault ? "0.00" : advance.toFixed(2), refunded: contact.isDefault ? advance.toFixed(2) : "0.00", /** value given back as loyalty points */ pointsBack: pointsBack.toFixed(2), wallet: "0.00" };
 }

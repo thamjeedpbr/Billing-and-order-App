@@ -14,7 +14,7 @@ import { AddLineModal, type NewLine, type RepairPerms } from "./JobView";
 type DiscType = "fixed" | "percentage";
 type Row = { lineId: number; name: string; kind: "part" | "labour" | "outside"; serials: string[]; quantity: string; unitPrice: string; discountType: DiscType; discountValue: string; cost: string; removed: boolean };
 type Added = { key: number; name: string; price: string; line: NewLine };
-type Preview = { changed: boolean; was: string; total: string; due: string; over: string; warnings: string[] };
+type Preview = { changed: boolean; was: string; total: string; due: string; over: string; /** value that goes back as points */ asPoints: string; warnings: string[] };
 const plain = (v: string | null | undefined) => (Number(v) > 0 ? String(Number(v)) : "");
 
 /** Edit bill (modules/repair.md §After delivery): correct a delivered job's parts, labour, prices and discount. The server works out the new total as you type. */
@@ -57,7 +57,7 @@ export function EditBillModal({ v, perms, sym, methods, accounts, onClose }: { v
     setErr(null);
     const r = await editBillAction({ ...payload, note: note || null, ...more } as Parameters<typeof editBillAction>[0]);
     if (!r.ok) { setErr(r.error.message); return; }
-    toast(`Bill ${r.data.docNo} changed to ${fmt(r.data.total, sym)}${Number(r.data.refunded) > 0 ? ` — ${fmt(r.data.refunded, sym)} given back` : Number(r.data.kept) > 0 ? ` — ${fmt(r.data.kept, sym)} kept as the customer's advance` : Number(r.data.due) > 0 ? ` — ${fmt(r.data.due, sym)} due` : ""}`);
+    toast(`Bill ${r.data.docNo} changed to ${fmt(r.data.total, sym)}${Number(r.data.refunded) > 0 ? ` — ${fmt(r.data.refunded, sym)} given back` : Number(r.data.kept) > 0 ? ` — ${fmt(r.data.kept, sym)} kept as the customer's advance` : Number(r.data.due) > 0 ? ` — ${fmt(r.data.due, sym)} due` : ""}${Number(r.data.pointsBack) > 0 ? ` — ${fmt(r.data.pointsBack, sym)} given back as points` : ""}`);
     onClose(); router.refresh();
   });
   const next = () => { if (!preview) return; if (Number(preview.due) > 0.005) setStep("collect"); else if (Number(preview.over) > 0.005) setStep("over"); else save(); };
@@ -119,6 +119,7 @@ export function EditBillModal({ v, perms, sym, methods, accounts, onClose }: { v
             <div className="flex justify-between text-ink-soft"><span>Paid</span><span className="tabular-nums">{fmt(v.money.paid, sym)}</span></div>
             <div className="flex items-baseline justify-between"><span className="font-semibold">New total</span><span className={`text-[20px] font-semibold tabular-nums ${checking ? "opacity-50" : ""}`}>{preview ? fmt(preview.total, sym) : "—"}</span></div>
             {preview && Number(preview.due) > 0.005 && <div className="flex justify-between text-accent-2"><span>To collect</span><span className="tabular-nums">{fmt(preview.due, sym)}</span></div>}
+            {preview && Number(preview.asPoints) > 0.005 && <div className="flex justify-between text-accent-2"><span>Given back as points</span><span className="tabular-nums">{fmt(preview.asPoints, sym)}</span></div>}
             {preview && Number(preview.over) > 0.005 && <div className="flex justify-between text-accent-2"><span>Paid too much</span><span className="tabular-nums">{fmt(preview.over, sym)}</span></div>}
           </div>
           {preview?.warnings.map((w) => <Alert key={w} tone="info">{w}</Alert>)}

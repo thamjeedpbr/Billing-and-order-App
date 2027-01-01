@@ -8,8 +8,9 @@ import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import { localDay } from "@/lib/dates";
 import { logEvent } from "@/lib/db/log";
-import { baseRate, billPoints, loyaltySettings, type LoyaltyChannel, type LoyaltySettings, LOYALTY_CHANNELS } from "@/lib/loyalty-config";
+import { baseRate, billPoints, loyaltySettings, type LoyaltyChannel, type LoyaltySettings, type RedeemRules, LOYALTY_CHANNELS } from "@/lib/loyalty-config";
 import { documentBases } from "./commissions";
+import { mayRedeem, pointsShareOf } from "./loyalty-pay";
 import type { Tx } from "./stock";
 
 /**
@@ -110,8 +111,11 @@ export async function syncDocumentLoyalty(tx: Tx, bid: number, docId: number): P
            coalesce((select sum(r.grand_total) from documents r where r.business_id = ${bid} and r.parent_id = d.id and r.type = 'sale_return' and r.status = 'final'), 0)::text as returned,
            (d.meta ? 'mergedInto') as merged,
            exists (select 1 from documents o where o.id = d.parent_id and o.source = 'web') as from_web,
-           coalesce((select sum(pa.amount) from payment_allocations pa join payments p on p.id = pa.payment_id join payment_methods pm on pm.id = p.payment_method_id
-                      where pa.document_id = d.id and p.deleted_at is null and pm.kind = 'loyalty'), 0)::text as points_paid
+           (coalesce((select sum(pa.amount) from payment_allocations pa join payments p on p.id = pa.payment_id join payment_methods pm on pm.id = p.payment_method_id
+                      where pa.document_id = d.id and p.deleted_at is null and pm.kind = 'loyalty'), 0)
+           -- less the points its returns gave back
+           - coalesce((select sum(pa.amount) from payment_allocations pa join documents r on r.id = pa.document_id join payments p on p.id = pa.payment_id join payment_methods pm on pm.id = p.payment_method_id
+                      where r.parent_id = d.id and r.type = 'sale_return' and r.status = 'final' and p.direction = 'out' and p.deleted_at is null and pm.kind = 'loyalty'), 0))::text as points_paid
       from documents d left join contacts c on c.id = d.contact_id
      where d.id = ${docId} and d.business_id = ${bid}`);
   if (!d || d.type !== "sale") return { changed: 0 };
@@ -311,10 +315,13 @@ export async function loyaltyOverview(db: Tx, bid: number, contactId: number, op
     select * from (
       select e.id::int, e.entry_date::text as date, e.kind, e.points::text,
              (sum(e.points) over (order by e.entry_date, e.id))::text as balance, e.note,
-             case when e.source_type = 'document' then e.source_id::int end as doc_id, d.doc_no, j.id::int as job_id, j.job_no,
+             d.id::int as doc_id, d.doc_no, j.id::int as job_id, j.job_no,
              nullif(trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')), '') as by
         from loyalty_entries e
-        left join documents d on e.source_type = 'document' and d.id = e.source_id
+        -- points spent or given back name their payment: the bill is the document it is set against (a return's or an edit's: its bill)
+        left join lateral (select case when dx.type in ('sale_return', 'sale_revision') then dx.parent_id else dx.id end as id from payment_allocations pa join documents dx on dx.id = pa.document_id
+                            where e.source_type = 'payment' and pa.payment_id = e.source_id order by pa.document_id limit 1) pd on true
+        left join documents d on d.id = case when e.source_type = 'document' then e.source_id else pd.id end and d.business_id = ${bid}
         left join lateral (select id, job_no from repair_jobs where sale_document_id = d.id and business_id = ${bid} and deleted_at is null order by id limit 1) j on true
         left join users u on u.id = e.created_by
        where e.business_id = ${bid} and e.contact_id = ${contactId}) h
@@ -353,6 +360,10 @@ export type RepairLoyalty = {
   expected: string | null;
   /** an expected amount comes at delivery, or once the bill is fully paid */
   when: "billed" | "paid";
+  /** paying with points: the rules, when this person may take them here (loyalty-pay.ts); null = not offered */
+  redeem: (RedeemRules & { used: string }) | null;
+  /** points already spent on the bill and not given back; null = none. A refund gives `held` of `worth` back as points */
+  spent: { points: string; held: string; worth: string } | null;
 };
 
 /**
@@ -365,8 +376,14 @@ export async function repairLoyalty(db: Tx, session: Session, job: { contactId: 
   const cfg = loyaltySettings(session.business!.settings as Record<string, unknown>);
   const [c] = await db.select({ isDefault: s.contacts.isDefault, member: s.contacts.loyaltyMember }).from(s.contacts).where(and(eq(s.contacts.id, job.contactId), eq(s.contacts.businessId, bid)));
   if (!c || c.isDefault) return null;
-  const out: RepairLoyalty = { balance: (await loyaltyBalance(db, bid, job.contactId)).toString(), min: cfg.minRedeem, earned: null, expected: null, when: cfg.when };
+  const out: RepairLoyalty = { balance: (await loyaltyBalance(db, bid, job.contactId)).toString(), min: cfg.minRedeem, earned: null, expected: null, when: cfg.when,
+    redeem: mayRedeem(session) && cfg.pointValue > 0 ? { pointValue: cfg.pointValue, minRedeem: cfg.minRedeem, redeemStep: cfg.redeemStep, maxSharePct: cfg.maxSharePct, used: "0" } : null, spent: null };
   if (!job.saleDocumentId) return out;
+  const share = await pointsShareOf(db, bid, job.saleDocumentId);
+  if (share.held.gt(0)) {
+    out.spent = { points: share.points.toString(), held: share.held.toFixed(2), worth: share.worth.toFixed(2) };
+    if (out.redeem) out.redeem.used = share.held.toFixed(2);
+  }
   out.earned = (await billLoyalty(db, bid, job.saleDocumentId))?.earned ?? null;
   const [d] = await db.select({ status: s.documents.status, grand: s.documents.grandTotal, at: s.documents.finalisedAt }).from(s.documents).where(and(eq(s.documents.id, job.saleDocumentId), eq(s.documents.businessId, bid)));
   const waiting = d?.status === "final" && cfg.when === "paid" && out.earned == null; // billed on credit: earns when paid
@@ -374,6 +391,6 @@ export async function repairLoyalty(db: Tx, session: Session, job: { contactId: 
   const at = d.status === "final" && d.at ? d.at : new Date();
   if (!cfg.startedAt || at < new Date(cfg.startedAt) || !cfg.channels.repair || (cfg.who === "members" && !c.member)) return out;
   const snap = await snapshotFor(db, bid, cfg, "repair", at, localDay(at, session.business!.timeZone));
-  out.expected = (await documentPoints(db, bid, job.saleDocumentId, snap, { net: new Decimal(d.grand), pointsPaid: 0, draft: d.status === "draft" })).points.toString();
+  out.expected = (await documentPoints(db, bid, job.saleDocumentId, snap, { net: new Decimal(d.grand), pointsPaid: share.held, draft: d.status === "draft" })).points.toString();
   return out;
 }
