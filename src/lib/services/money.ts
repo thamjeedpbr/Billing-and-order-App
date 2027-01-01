@@ -5,6 +5,7 @@ import { z } from "zod";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
+import { shopDayOf } from "@/lib/shop-day";
 import { action, AppError } from "@/lib/actions";
 import { can, requireSession } from "@/lib/auth/session";
 import { cancelMoneyVoucherTx, contactModes, modesFor, postMoneyVoucherTx, voucherSchema, type PartyKind, type RowMode } from "./money-post";
@@ -146,7 +147,7 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
   if (!can(session, "expense.view_all") && !can(session, "expense.view_own")) return null;
   const own = can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id);
   const where = and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), eq(s.documents.status, "final"), kind === "expense" ? eq(s.documents.expenseCategoryId, id) : eq(s.documents.expenseForUserId, id), own);
-  const monthStart = sql`date_trunc('month', now() at time zone ${session.business!.timeZone ?? "Asia/Kolkata"})`;
+  const shop = shopDayOf(session.business), monthStart = shop.begins(sql`date_trunc('month', ${shop.clock(sql`now()`)})::date`); // as on the Expenses list
   const [name, [m], recent] = await Promise.all([
     kind === "expense"
       ? db.select({ name: s.expenseCategories.name }).from(s.expenseCategories).where(and(eq(s.expenseCategories.id, id), eq(s.expenseCategories.businessId, bid))).then((r) => r[0]?.name)

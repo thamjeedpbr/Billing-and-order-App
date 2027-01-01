@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
-import { listSaleLines, listSales, salePaymentCounts, salesKpis } from "@/lib/services/sales";
+import { listSaleLines, listSales, saleListKpis, salePaymentCounts, salesKpis } from "@/lib/services/sales";
 import { salesPage, saleLinesPage } from "@/lib/services/list-actions";
 import { Button, EmptyState, Input, LinkButton, LinkTabs, PageHeader, SearchBox, Segmented, Stat, STAT_STRIP, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
@@ -9,13 +9,14 @@ import { DocLinesTable } from "@/components/tables/DocLinesTable";
 import { paymentOptions } from "@/lib/services/purchase-options";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
-import { dayStartOf, presetRange } from "@/lib/dates";
+import { dayStartOf, periodLabel, presetRange } from "@/lib/dates";
+import { fmtDateShort } from "@/lib/format";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
 
 const STATUS_OPTS = [{ value: "all", label: "All bills" }, { value: "draft", label: "Drafts" }, { value: "cancelled", label: "Cancelled", tone: "red" as const }];
 
 /**
- * URL params: q · status (all|draft|cancelled) · payment (all|paid|due|partial) · sort · view (orders|items) ·
+ * URL params: q · status (all|draft|cancelled) · payment (all|paid|owing|due|partial; owing = due + partial) · sort · view (orders|items) ·
  * range (all|yesterday|today|week|month|custom) · from / to (YYYY-MM-DD, used when range is custom or all) · more (1 = extra filters open).
  */
 export default async function SalesPage({ searchParams }: { searchParams: SP }) {
@@ -54,7 +55,12 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
           </>
         }
       />
-      <Suspense fallback={<StatsSkeleton n={4} slim />}><Kpis session={session} link={link} /></Suspense>
+      {/* the tiles follow the list: no filter = the shop's usual four, any filter = the bills shown, added up */}
+      <Suspense key={`kpi${JSON.stringify({ ...params, sort: "", view })}`} fallback={<StatsSkeleton n={4} slim />}>
+        {q || params.from || params.to || status !== "all" || payment !== "all"
+          ? <ShownKpis session={session} params={params} items={view === "items"} link={link} label={periodLabel(activeRange, params.from, params.to, fmtDateShort, "Bills shown")} />
+          : <Kpis session={session} link={link} />}
+      </Suspense>
       <Toolbar filters={moreOpen ? null : <Segmented value={status} href={(v) => link({ status: v })} options={STATUS_OPTS} />}>
         <form className="flex flex-wrap items-center gap-2">
           <SearchBox defaultValue={q} placeholder={view === "items" ? "Bill number, customer name or product" : "Bill number, customer name or phone"} className="w-80"
@@ -104,7 +110,7 @@ async function ItemGrid({ session, params, sort, sortLink, q }: { session: Sessi
   return <DocLinesTable kind="sale" initial={list} loadMore={saleLinesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol}
     empty={<EmptyState title={q ? "No matches" : "No bills yet"} hint="Every item of every bill shows here." />} />;
 }
-const PAY_TABS = [{ value: "all", label: "All" }, { value: "paid", label: "Paid" }, { value: "due", label: "Not paid" }, { value: "partial", label: "Part paid" }];
+const PAY_TABS = [{ value: "all", label: "All" }, { value: "paid", label: "Paid" }, { value: "owing", label: "To collect" }, { value: "due", label: "Not paid" }, { value: "partial", label: "Part paid" }];
 async function PayTabs({ session, params, payment, link }: { session: Session; params: Parameters<typeof listSales>[1]; payment: string; link: (p: Record<string, string>) => string }) {
   const n = await salePaymentCounts(session, params);
   return <LinkTabs label="Payment status" value={payment} href={(v) => link({ payment: v })} tabs={PAY_TABS.map((t) => ({ ...t, count: n[t.value] }))} />;
@@ -115,8 +121,23 @@ async function Kpis({ session, link }: { session: Session; link: (p: Record<stri
     <div className={`mb-2 grid grid-cols-2 gap-2 lg:grid-cols-4 ${STAT_STRIP}`}>
       <Stat slim label="Today" value={fmt(k.today, sym)} hint={`${k.todayCount} bill${k.todayCount === 1 ? "" : "s"}`} />
       <Stat slim label="This month" value={fmt(k.month, sym)} />
-      <Stat slim label="Still to collect" value={fmt(k.due, sym)} hint="unpaid on bills" href={link({ payment: "due" })} tone="amber" />
+      <Stat slim label="Still to collect" value={fmt(k.due, sym)} hint="unpaid on bills" href={link({ payment: "owing" })} tone="amber" />
       <Stat slim label="Kept for later" value={k.drafts} hint={k.drafts === 1 ? "draft bill" : "draft bills"} href={link({ status: "draft" })} tone="blue" />
+    </div>
+  );
+}
+/** Any filter on: the same bills as the list under it. */
+async function ShownKpis({ session, params, items, link, label }: { session: Session; params: Parameters<typeof listSales>[1]; items: boolean; link: (p: Record<string, string>) => string; label: string }) {
+  const k = await saleListKpis(session, params, items); const sym = session.business!.currencySymbol;
+  const only = params.status === "draft" ? "draft" : params.status === "cancelled" ? "cancelled" : "";
+  return (
+    <div className={`mb-2 grid grid-cols-2 gap-2 lg:grid-cols-4 ${STAT_STRIP}`}>
+      <Stat slim label={label} value={fmt(k.total, sym)} hint={`${k.bills} ${only ? `${only} ` : ""}bill${k.bills === 1 ? "" : "s"}`} />
+      {!only && <>
+        <Stat slim label="Collected" value={fmt(k.paid, sym)} hint="on these bills" />
+        <Stat slim label="Still to collect" value={fmt(k.due, sym)} hint="on these bills" href={link({ payment: "owing" })} tone="amber" />
+      </>}
+      {only !== "draft" && <Stat slim label="Kept for later" value={k.drafts} hint={k.drafts === 1 ? "draft bill" : "draft bills"} href={link({ status: "draft", payment: "" })} tone="blue" />}
     </div>
   );
 }

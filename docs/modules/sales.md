@@ -3,7 +3,7 @@
 Reference: `SellController`, `SellPosController`, `transaction_sell_lines`.
 
 ## Screens
-- **/sales** — table: Date · Invoice no · Customer · Location · Status · Payment status · Total · Paid · Due · Return due · Shipping status · Payment methods · Added by. Filters incl. "Due only", "Overdue", "Direct sale vs POS", agent. Row actions: View, Edit, Payment, Return, Print, PDF, Share, Duplicate, Convert to draft, Cancel. Footer totals.
+- **/sales** — table: Date · Invoice no · Customer · Location · Status · Payment status · Total · Paid · Due · Return due · Shipping status · Payment methods · Added by. Filters incl. "Due only", "Overdue", "Direct sale vs POS", agent. Row actions: View, Edit, Payment, Return, Print, PDF, Share, Duplicate, Convert to draft, Cancel. Footer totals. **Tiles:** Today, This month, Still to collect and Kept for later; with any filter on, they add up the bills shown (docs/44 §4).
 - **/sales/new** (invoice form) — header: Customer (search by name/mobile; shows due, credit limit, group, price group) · Price group · Date · Invoice scheme/layout (if multiple) · Location · Sales agent · Due date · Reference · Shipping (address, charges, status). Lines grid (see UI doc). Footer: discount (order + customer group auto), order tax, shipping, other charges, round-off, **grand total**, Payments (multi), balance due. Buttons: Save draft · Save as quotation · **Finalise** · Finalise & print.
 - **/sales/[id]** — invoice view + tabs (Payments, Returns, Activity, Attachments); share panel (copy public link, WhatsApp, email, download PDF).
 - **/sales/drafts**, **/sales/quotations** — lists; quotation actions: Edit, Convert to proforma, Convert to invoice, Copy, Print, Send.

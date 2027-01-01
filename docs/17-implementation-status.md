@@ -862,3 +862,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## Kept for later: Remove — 2027-01-01 — docs/43 §2
 - Simple POS: every kept bill has Remove, with a confirmation (`simple/SimpleKept.tsx`, one card for the window and ORDERS). Classic: "Discard" is now "Remove".
 - `deleteDraftAction` says when another till already billed or removed it. No migration, no new permission.
+
+## Statistics follow the filters; repair against Quikpair — 2027-01-01 — docs/44
+- Sales and Purchases: the tiles add up the bills shown once any filter is on. New payment tab *To collect* / *To pay* (`payment=owing`: not paid + part paid), which the tiles open.
+- Counts on Orders, Feedback, Used devices and Rentals follow their lists' filters; an account's balance is named by its date.
+- Purchase tiles keep to the person's own shops; a cancelled purchase is not "Not paid".
+- Repair › Daily trend, the repair list's dates, the repair dashboard figures and feedback dates use the shop's day.
+- No migration, no new permission. Tests: `tests/list-statistics.test.ts`.

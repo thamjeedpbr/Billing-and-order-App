@@ -82,7 +82,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
       />
 
       <Suspense fallback={<StatsSkeleton n={4} slim />}>
-        <Kpis session={session} link={link} status={status} online={online} />
+        <Kpis session={session} params={params} link={link} status={status} online={online} />
       </Suspense>
 
       <Toolbar tabParam="status" filters={<Segmented label="Payment" value={pay} href={(v) => link({ pay: v })} options={[{ value: "all", label: "All" }, { value: "paid", label: "Paid" }, { value: "unpaid", label: "Not paid" }]} />}>
@@ -161,8 +161,11 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
   );
 }
 
-async function Kpis({ session, link, status, online }: { session: Session; link: (p: Record<string, string>) => string; status: string; online: boolean }) {
-  const k = await salesOrdersKpis(session);
+async function Kpis({ session, params, link, status, online }: { session: Session; params: Parameters<typeof listSalesOrders>[1]; link: (p: Record<string, string>) => string; status: string; online: boolean }) {
+  const filtered = !!(params.search || params.date || params.orderType !== "all" || params.from !== "all" || params.when !== "all" || params.pay !== "all");
+  // the counts follow the filters; orders waiting to be accepted are an alert, so that one always counts them all
+  const [k, every] = await Promise.all([salesOrdersKpis(session, params), online && filtered ? salesOrdersKpis(session) : null]);
+  const o = every ?? k;
   const sym = session.business!.currencySymbol;
   const tabs = [
     { value: "new", label: "New", count: k.fresh },
@@ -173,8 +176,8 @@ async function Kpis({ session, link, status, online }: { session: Session; link:
   return (<>
     <BoardTabs status={status} tabs={tabs} />
     <div className={`mb-2 grid grid-cols-2 gap-2 max-sm:!hidden ${online ? "lg:grid-cols-5" : "lg:grid-cols-4"} ${STAT_STRIP}`}>
-      {online && <Stat slim label="Online, to accept" value={k.onlineToConfirm} tone="blue" href={link({ status: "new", from: "online" })}
-        hint={k.onlineToConfirm ? [k.onlineOldest ? `Oldest ${waited(k.onlineOldest)}` : "", k.onlinePaid ? `${k.onlinePaid} paid online` : ""].filter(Boolean).join(" · ") : "None waiting"} />}
+      {online && <Stat slim label="Online, to accept" value={o.onlineToConfirm} tone="blue" href={link({ status: "new", from: "online", q: "", when: "", type: "", date: "", pay: "" })}
+        hint={o.onlineToConfirm ? [o.onlineOldest ? `Oldest ${waited(o.onlineOldest)}` : "", o.onlinePaid ? `${o.onlinePaid} paid online` : ""].filter(Boolean).join(" · ") : "None waiting"} />}
       <Stat slim label="Open orders" value={k.open} hint="In preparation" href={link({ status: "open" })} tone="blue" />
       <Stat slim label="Ready to bill" value={k.ready} hint="Kitchen finished" href={link({ status: "ready" })} tone="green" />
       <Stat slim label="To hand over" value={k.toDeliver} hint="billed and ready" href={link({ status: "to_deliver" })} tone="amber" />

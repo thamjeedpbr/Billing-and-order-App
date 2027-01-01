@@ -28,7 +28,7 @@ export default async function RentalsPage({ searchParams }: { searchParams: SP }
   const f = filtersOf(sp);
   const fp = { from: f.from, to: f.to, customer: f.customer, loc: f.loc, delivery: f.delivery, due: f.due ? 1 : null, min: f.min, max: f.max };
   const link = linker("/rentals", { q, tab, ...fp }, { tab: "today" });
-  const [counts, o] = await Promise.all([rentalCounts(session, f), rentalOptions(session)]);
+  const [counts, o] = await Promise.all([rentalCounts(session, f, q), rentalOptions(session)]);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: session.business!.timeZone }).format(new Date());
   const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
   const presets = [

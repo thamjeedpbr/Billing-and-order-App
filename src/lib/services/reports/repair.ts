@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { can, type Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
 import { claimRowsSql } from "@/lib/services/repair-claims";
-import { window, dateWindow, locScope, n2, capRows } from "@/lib/reports/sql";
+import { window, dateWindow, dayDate, locScope, n2, capRows } from "@/lib/reports/sql";
 import { repairSettings, statusLabels, REPAIR_OPEN, REPAIR_STATUS_LABEL, type TimeTarget } from "@/lib/services/repair-settings";
 
 /**
@@ -388,11 +388,14 @@ async function warrantyExpiring(session: Session, f: ReportFilters): Promise<Rep
 async function dailyTrend(session: Session, f: ReportFilters): Promise<ReportResult> {
   const db = await getDb();
   const rows = await db.execute<Row>(sql`
-    with r as (select (j.created_at at time zone ${f.tz})::date as day, count(*)::int as n from repair_jobs j where ${scope(session, f)} and ${window(f, "j.created_at")} group by 1),
-         d as (select (j.delivered_at at time zone ${f.tz})::date as day, count(*)::int as n, coalesce(sum(doc.grand_total), 0) as value
+    with r as (select ${dayDate(f, "j.created_at")} as day, count(*)::int as n from repair_jobs j where ${scope(session, f)} and ${window(f, "j.created_at")} group by 1),
+         d as (select ${dayDate(f, "j.delivered_at")} as day, count(*)::int as n, coalesce(sum(doc.grand_total), 0) as value
                  from repair_jobs j left join documents doc on doc.id = j.sale_document_id and doc.status = 'final'
                 where ${scope(session, f)} and j.status = 'delivered' and ${window(f, "j.delivered_at")} group by 1),
-         x as (select (j.updated_at at time zone ${f.tz})::date as day, count(*)::int as n from repair_jobs j where ${scope(session, f)} and j.status in ('cancelled','returned_unrepaired') and ${window(f, "j.updated_at")} group by 1),
+         -- the day it was cancelled or returned, from its history: a later note or edit moves updated_at, not this
+         x as (select ${dayDate(f, "e.at")} as day, count(*)::int as n from repair_jobs j
+                 cross join lateral (select coalesce((select max(h.at) from repair_status_events h where h.job_id = j.id and h.to_status = j.status and h.from_status is distinct from h.to_status), j.updated_at, j.created_at) as at) e
+                where ${scope(session, f)} and j.status in ('cancelled','returned_unrepaired') and ${window(f, "e.at")} group by 1),
          days as (select day from r union select day from d union select day from x)
     select days.day::text as day, coalesce(r.n, 0) as received, coalesce(d.n, 0) as delivered, coalesce(x.n, 0) as closed, coalesce(d.value, 0)::text as billed
       from days left join r on r.day = days.day left join d on d.day = days.day left join x on x.day = days.day

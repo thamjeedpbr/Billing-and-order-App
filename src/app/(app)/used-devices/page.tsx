@@ -28,7 +28,7 @@ export default async function UsedDevicesPage({ searchParams }: { searchParams: 
   const cur = { q, tab, type: f.type ?? "", brand: f.brand, grade: f.grade, days: f.days, min: f.priceMin, max: f.priceMax, loc: f.loc, sellerPay: f.sellerPay ?? "", buyerPay: f.buyerPay ?? "" };
   const link = linker("/used-devices", cur, { tab: "in_stock", type: "" });
   const db = await getDb();
-  const [counts, opts, byType] = await Promise.all([tabCounts(db, session), deviceFilterOptions(db, session), typeCounts(db, session)]);
+  const [counts, opts, byType] = await Promise.all([tabCounts(db, session, f), deviceFilterOptions(db, session), typeCounts(db, session)]);
   const settings = usedDeviceSettings(session.business!.settings);
   const grades = settings.grades;
   // a type tab for every shown type plus any hidden one that still has devices
