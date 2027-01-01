@@ -1,6 +1,6 @@
 # Module — Customer loyalty points (plan, 2026-12-07)
 
-Status: **L1 (earning) is built** (docs/17), with a rate for repairs since 2026-12-28 (§5a). **Paying with points is built for repair bills** (§6a) **and on the POS** (§6b), both 2027-01-01; on the sale screen it is still a plan, as are L3–L5. Decisions in §11 settled 2026-12-07 (the recommended answers). Mock-up: `docs/mockups/loyalty.html`.
+Status: **L1 (earning) is built** (docs/17), with a rate for repairs since 2026-12-28 (§5a). **Paying with points is built** for repair bills (§6a), on the POS (§6b) and on the sale screen and saved bills (§6c), all 2027-01-01; L3–L5 are still a plan. Decisions in §11 settled 2026-12-07 (the recommended answers). Mock-up: `docs/mockups/loyalty.html`.
 
 Customers earn points on what they buy, see them on the bill, at the counter and in the online store, and spend them:
 on a bill, or by moving them into their wallet as money. Each business sets its own rates, and can give more (or no)
@@ -206,6 +206,17 @@ The same service and rules as §6a; only the ways in are new.
 - **Not offered** on money taken before the kitchen has the order, or on an advance for a later day, as with the wallet:
   the weight, so the bill, may still change. They can be used when that order is billed. Practice mode offers none.
 
+## 6c. Points on the sale screen and on saved bills (2027-01-01)
+- **New bill** (`SaleForm`, also a draft being billed): a "Use points" row under the wallet, never ticked by itself. The
+  payment choices settle what is left. The tick belongs to the picked customer; picking another clears it. A draft keeps
+  no points. Not in *Take order*, and not while editing a billed invoice (use Receive payment after saving).
+- **Receive payment** on a saved bill (`SalePaySheet`: the bill, the sales list, repairs, used devices): the window asks
+  `billPoints` for the balance, the rules, the bill's total and the points already on it. Points may pay alone.
+- **Posting**: `points` on `saveSale` (from `saleFormAction`) and on `addSalePayments`: wallet, then points, then money,
+  all or nothing. A saved bill goes through `payBillPointsTx` (sale-post.ts), which repairs use too. Needs
+  `sale.add_payment` and `loyalty.redeem`. The API's `addSalePayment` takes no points.
+- **Not on a rental's bill**: a rental gives its money back in its own way.
+
 ## 7. Points to wallet
 
 Customer page › Loyalty › **Move to wallet** (permission `loyalty.transfer`), or the customer themselves in the online
@@ -322,7 +333,7 @@ All under the existing customer sign-in (`Authorization: Bearer`, WhatsApp code)
 | Phase | What |
 |---|---|
 | L1 ✅ built 2026-12-07 | Module, settings, category rules, ledger, earning engine on all sale paths, customer Loyalty tab, add / deduct, POS display, bill print fields, permissions, tests |
-| L2 (repairs §6a and POS §6b ✅ 2027-01-01) | Points tender on POS / sale screen / Android, cancel / return / refund paths, books (Loyalty rewards ledger) |
+| L2 ✅ 2027-01-01 (§6a repairs, §6b POS, §6c sale screen) | Points tender on POS / sale screen / Android, cancel / return / refund paths, books (Loyalty rewards ledger) |
 | L3 | Move to wallet (staff), reports, dashboard liability |
 | L4 | Store API (§8) incl. held points on orders, self-service to wallet, openapi + developer pack |
 | L5 | Expiry job + reminders, promotions with dates, offline spending conflicts, past-bills backfill |

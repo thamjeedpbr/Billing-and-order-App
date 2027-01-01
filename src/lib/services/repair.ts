@@ -14,7 +14,7 @@ import { shopDayOf, shopDaysWhere } from "@/lib/shop-day";
 import { claimCounts, claimRowsSql, jobClaims } from "./repair-claims";
 import { seal, open } from "@/lib/db/secret-box";
 import { issueStock, addCostToLayer, stockTargetsFor, type Tx } from "./stock";
-import { saveSaleTx, saleSchema, paymentSchema, cancelSaleTx, editFinalSaleTx, saleTotalTx, type SaleInput, requireAccounts } from "./sale-post";
+import { saveSaleTx, saleSchema, paymentSchema, cancelSaleTx, editFinalSaleTx, payBillPointsTx, saleTotalTx, type SaleInput, requireAccounts } from "./sale-post";
 import { refreshPaid, storedPriceMode } from "./documents";
 import { nextNumber } from "./numbering";
 import { newPublicToken, serviceProduct, ownShopContact, takeMoney } from "./shop-common";
@@ -27,9 +27,8 @@ import { finalBillEditState } from "./bill-edit-state";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { repairLoyalty } from "./loyalty";
-import { checkPointsTx, pointsAllocated, pointsOnBill, pointsShareOf, returnPointsTx, spendPointsTx } from "./loyalty-pay";
+import { pointsAllocated, pointsShareOf, returnPointsTx } from "./loyalty-pay";
 import { fmtPts, pointsPart } from "@/lib/loyalty-config";
-import { assertOpenPeriod } from "./period-lock";
 import { hasSignature } from "./attachments";
 import { logEvent as auditLog } from "@/lib/db/log";
 import { autoFeedbackTx } from "./feedback";
@@ -1120,16 +1119,9 @@ export async function payWithPoints(tx: Tx, session: Session, input: z.infer<typ
   if (!can(session, "sale.add_payment")) throw new AppError("You need permission: sale.add_payment");
   const [doc] = job.saleDocumentId ? await tx.select().from(s.documents).where(and(eq(s.documents.id, job.saleDocumentId), eq(s.documents.businessId, job.businessId), eq(s.documents.type, "sale"), eq(s.documents.status, "final"))).for("update") : [];
   if (!doc?.contactId) throw new AppError("This job has no bill to pay", undefined, "CONFLICT");
-  const due = new Decimal(doc.grandTotal).minus(doc.paidTotal);
-  if (due.lte(0.004)) throw new AppError("Nothing is owed on this bill", undefined, "CONFLICT");
-  const at = new Date();
-  await assertOpenPeriod(tx, job.businessId, at, { id: doc.locationId });
-  const p = await checkPointsTx(tx, session, { contactId: doc.contactId, points: input.points, due, total: doc.grandTotal, used: (await pointsOnBill(tx, job.businessId, doc.id)).value });
-  await spendPointsTx(tx, session, { documentId: doc.id, contactId: doc.contactId, locationId: doc.locationId, points: p.points, value: p.value, at });
-  await refreshPaid(tx, doc.id);
-  await syncDocumentCommissions(tx, session, doc.id); // the part paid with points earns none
+  const p = await payBillPointsTx(tx, session, doc.id, input.points, new Date());
   await logEvent(tx, session, job, null, `${fmtPts(p.points)} points used — ${p.value.toFixed(2)} paid on ${doc.docNo}`);
-  return { points: p.points.toString(), value: p.value.toFixed(2), due: Decimal.max(due.minus(p.value), 0).toFixed(2) };
+  return { points: p.points.toString(), value: p.value.toFixed(2), due: p.due.toFixed(2) };
 }
 
 /**

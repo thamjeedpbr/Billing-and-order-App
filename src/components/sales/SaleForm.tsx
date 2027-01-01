@@ -20,6 +20,7 @@ import { fmt, totalsMath, type EditLine } from "@/components/documents/money";
 import type { CustomerOption } from "@/lib/services/sale-options";
 import { CustomerPicker } from "./CustomerPicker";
 import type { PaymentMethodOption, PaymentAccountOption } from "@/components/payments/CollectPaymentModal";
+import { PointsRow, pointsProblem, pointsWorth, usePointsOffer } from "@/components/loyalty/UsePoints";
 import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { customerWallet } from "@/lib/services/sales";
 import { openSalePrint } from "@/lib/print-sale";
@@ -61,7 +62,7 @@ export type SaleDockState = {
   contactId: string;
   discountType: string; discountValue: string; shipping: string; other: Charge[];
   payMode: PayMode; payMethodId: string; payAccountId: string; customPayAmount: string; payReferenceNo: string;
-  multiPayments: SplitLine[]; useWallet: boolean; tendered: string;
+  multiPayments: SplitLine[]; useWallet: boolean; tendered: string; usePoints?: { contactId: string; points: string } | null;
   notes: string; referenceNo: string; locationId: string; docDate: string; priceGroup: string;
   showCharges: boolean; showMore: boolean;
 };
@@ -209,7 +210,14 @@ export function SaleForm({
   const multiPaidSum = useMemo(() => multiPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0), [multiPayments]);
 
   const walletUse = useWallet && walletAvail > 0.005 ? Math.min(walletAvail, grandTotalNumber) : 0;
-  const payableNumber = Math.max(0, grandTotalNumber - walletUse); // what money / credit must cover
+  // Points: after the wallet, and only when the customer asks for it. The tick belongs to one customer: picking another clears it.
+  const offer = usePointsOffer(walletCustomerId ? { billTotal: grandTotalNumber.toFixed(2) } : null, selectedCustomer);
+  const [pickedPoints, setUsePoints] = useState<{ contactId: string; points: string } | null>(null);
+  const usePoints = offer && pickedPoints?.contactId === contactId ? pickedPoints : null;
+  const pointsDue = Decimal.max(new Decimal(grandTotalNumber).minus(walletUse), 0).toFixed(2);
+  const pointsBad = !!offer && !!usePoints && pointsProblem(offer, usePoints.points, pointsDue) !== null;
+  const pointsUse = offer && usePoints && !pointsBad ? Decimal.min(pointsWorth(offer, usePoints.points), pointsDue).toNumber() : 0;
+  const payableNumber = Decimal.max(new Decimal(pointsDue).minus(pointsUse), 0).toNumber(); // what money / credit must cover
 
   // Effective payment amount
   const actualPayAmount =
@@ -331,14 +339,14 @@ export function SaleForm({
     subtitle: () => `${selectedCustomer?.name ?? "No customer"}, ${lines.length} item${lines.length === 1 ? "" : "s"}, ${fmt(t.grand, sym)}`,
     getState: () => ({
       lines, asOrder, orderDate, orderTime, orderType, contactId, discountType, discountValue, shipping, other,
-      payMode, payMethodId, payAccountId, customPayAmount, payReferenceNo, multiPayments, useWallet, tendered,
+      payMode, payMethodId, payAccountId, customPayAmount, payReferenceNo, multiPayments, useWallet, tendered, usePoints,
       notes, referenceNo, locationId, docDate, priceGroup, showCharges, showMore,
     }),
     applyState: (s) => {
       setLines(s.lines); setAsOrder(canOrder && s.asOrder); setOrderDate(s.orderDate); setOrderTime(s.orderTime); setOrderType(s.orderType);
       setContactId(s.contactId); setDiscountType(s.discountType); setDiscountValue(s.discountValue); setShipping(s.shipping); setOther(s.other);
       setPayMode(s.payMode === "multi" && !s.multiPayments.length ? "full" : s.payMode); setPayMethodId(s.payMethodId); setPayAccountId(s.payAccountId); setCustomPayAmount(s.customPayAmount);
-      setPayReferenceNo(s.payReferenceNo); setMultiPayments(s.multiPayments); setUseWallet(s.useWallet); setTendered(s.tendered);
+      setPayReferenceNo(s.payReferenceNo); setMultiPayments(s.multiPayments); setUseWallet(s.useWallet); setTendered(s.tendered); setUsePoints(s.usePoints ?? null);
       setNotes(s.notes); setReferenceNo(s.referenceNo); setLocationId(s.locationId); setDocDate(s.docDate); setPriceGroup(s.priceGroup);
       setShowCharges(s.showCharges || Number(s.shipping) !== 0 || s.other.length > 0); setShowMore(s.showMore);
     },
@@ -358,7 +366,8 @@ export function SaleForm({
   const splitWrong = payMode === "multi" ? splitProblem(multiPayments, editFinal ? extraDue : payableNumber, sym, { part: asOrder || !isWalkIn }) : null;
   // cash typed in that does not cover the bill: the rest has to be paid another way (or go on account with Part now)
   const cashShort = !editFinal && payMode === "full" && isCash && Number(tendered || 0) > 0 && Number(tendered) < actualPayAmount - 0.005;
-  const primaryDisabled = pending || !lines.length || !!splitWrong || cashShort || (asOrder ? orderPast : dueAmount > 0 && isWalkIn);
+  const primaryDisabled = pending || !lines.length || !!splitWrong || cashShort || pointsBad || (asOrder ? orderPast : dueAmount > 0 && isWalkIn);
+  const covered = [walletUse > 0 && `${fmt(walletUse, sym)} from the wallet`, pointsUse > 0 && `${fmt(pointsUse, sym)} in points`].filter(Boolean).join(" and ");
   const topMethods = payMethods.slice(0, 3), restMethods = payMethods.slice(3);
   const pickMethod = (v: string) => {
     setPayMethodId(v);
@@ -420,6 +429,7 @@ export function SaleForm({
       <input type="hidden" name="payReferenceNo" value={payReferenceNo} />
       <input type="hidden" name="paymentsJson" value={payMode === "multi" && multiPayments.length > 0 ? JSON.stringify(multiPayments) : ""} />
       <input type="hidden" name="walletAmount" value={!editFinal && submitStatus === "final" && !asOrder ? String(walletUse) : "0"} />
+      <input type="hidden" name="points" value={submitStatus === "final" && usePoints && pointsUse > 0 ? usePoints.points : "0"} />
 
       <EditorLayout
         backHref={id ? `/sales/${id}` : "/sales"}
@@ -516,7 +526,7 @@ export function SaleForm({
               <div className="mt-1 rounded-[10px] bg-brand px-4 py-3 text-white">
                 <div className="text-[13px] text-white/80">{editFinal ? "New total" : "Total to pay"}</div>
                 <div className="text-[30px] font-bold leading-tight tabular-nums">{fmt(t.grand, sym)}</div>
-                {walletUse > 0 && <div className="mt-1 text-[13px] text-white/80">{fmt(walletUse, sym)} from the wallet, {fmt(payableNumber, sym)} left to pay</div>}
+                {(walletUse > 0 || pointsUse > 0) && <div className="mt-1 text-[13px] text-white/80">{covered}, {fmt(payableNumber, sym)} left to pay</div>}
                 {!editFinal && !asOrder && dueAmount > 0.005 && (
                   <div className="mt-1 text-[13px] text-white/80">{isWalkIn ? `${fmt(dueAmount, sym)} unpaid. A walk-in bill must be paid in full.` : `${fmt(dueAmount, sym)} goes on ${selectedCustomer?.name ?? "the customer"}'s account`}</div>
                 )}
@@ -536,6 +546,7 @@ export function SaleForm({
                     {useWallet && <span className="text-[14px] font-semibold tabular-nums text-accent-2">-{fmt(walletUse, sym)}</span>}
                   </label>
                 )}
+                {offer && <PointsRow offer={offer} due={pointsDue} on={!!usePoints} points={usePoints?.points ?? ""} sym={sym} onChange={(on, points) => setUsePoints(on ? { contactId, points } : null)} />}
                 <div className="grid grid-cols-3 gap-2">
                   <Choice on={payMode === "full" || (payMode === "multi" && dueAmount <= 0.005)} onClick={() => choosePay("full")}>{asOrder ? "Full advance" : "Paid now"}</Choice>
                   <Choice on={payMode === "credit"} onClick={() => choosePay("credit")}>{asOrder ? "No advance" : "Pay later"}</Choice>
@@ -605,7 +616,7 @@ export function SaleForm({
                       ? "No advance now. The whole amount is collected when the order is billed on the delivery day."
                       : isWalkIn
                       ? "A walk-in customer cannot pay later. Pick or add a customer above."
-                      : <>{walletUse > 0 ? <>After {fmt(walletUse, sym)} from the wallet, <b className="text-ink">{fmt(payableNumber, sym)}</b></> : <>The whole <b className="text-ink">{fmt(grandTotalNumber, sym)}</b></>} goes on <b className="text-ink">{selectedCustomer?.name}</b>&apos;s account to be paid later.</>}
+                      : <>{walletUse > 0 || pointsUse > 0 ? <>After {covered}, <b className="text-ink">{fmt(payableNumber, sym)}</b></> : <>The whole <b className="text-ink">{fmt(grandTotalNumber, sym)}</b></>} goes on <b className="text-ink">{selectedCustomer?.name}</b>&apos;s account to be paid later.</>}
                   </div>
                 )}
 

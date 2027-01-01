@@ -33,11 +33,14 @@ export function SalePaySheet({ id, docNo, due, methods, accounts, customer, sym,
     <CollectPaymentModal
       title={`Collect payment — ${docNo ?? `Invoice #${id}`}`} subtitle={customer?.name}
       total={due.toFixed(2)} sym={sym} methods={methods} accounts={accounts} customer={customer}
-      canCredit={false} allowPartial dated busy={pending} confirmLabel="Record payment" wallet
+      canCredit={false} allowPartial dated busy={pending} confirmLabel="Record payment" wallet points={{ billId: id }}
       onClose={onClose}
-      onConfirm={(pays, { paidAt, wallet }) => start(async () => {
-        const r = await addSalePayments({ id, paidAt, walletAmount: wallet, lines: pays.map((p) => ({ amount: p.amount, paymentMethodId: p.paymentMethodId, accountId: p.accountId, referenceNo: p.referenceNo || null })) });
-        if (r.ok) { toast(Number(r.data.wallet) > 0 ? `Received ${fmt(r.data.total, sym)} (${fmt(r.data.wallet, sym)} from wallet)` : `Received ${fmt(r.data.total, sym)}`); onDone(); } else toast(r.error.message, "error");
+      onConfirm={(pays, { paidAt, wallet, points }) => start(async () => {
+        const r = await addSalePayments({ id, paidAt, walletAmount: wallet, points: points ?? 0, lines: pays.map((p) => ({ amount: p.amount, paymentMethodId: p.paymentMethodId, accountId: p.accountId, referenceNo: p.referenceNo || null })) });
+        if (r.ok) {
+          const parts = [Number(r.data.wallet) > 0 && `${fmt(r.data.wallet, sym)} from wallet`, Number(r.data.points) > 0 && `${fmt(r.data.points, sym)} in points`].filter(Boolean).join(", ");
+          toast(`Received ${fmt(r.data.total, sym)}${parts ? ` (${parts})` : ""}`); onDone();
+        } else toast(r.error.message, "error");
       })}
     />
   );
