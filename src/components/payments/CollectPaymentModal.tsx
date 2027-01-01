@@ -61,7 +61,9 @@ export interface CollectPaymentModalProps {
   zIndex?: string;
   onClose: () => void;
   /** `meta.paidAt` is set when `dated` (ISO string); otherwise the payment is "now". */
-  onConfirm: (payments: PaymentLineItem[], meta: { paidAt: string; note: string | null; wallet: number; /** loyalty points to use; only with `points` */ points?: number }) => void;
+  onConfirm: (payments: PaymentLineItem[], meta: { paidAt: string; note: string | null; wallet: number; /** loyalty points to use; only with `points` */ points?: number; /** only with `payOnly`: the cashier chose no print */ noPrint?: boolean }) => void;
+  /** The POS: a second button takes the money without printing the bill. Shown while the bill prints by itself. */
+  payOnly?: boolean;
   /** Credit needs a named customer; `complete` = the request came from the complete button. */
   onRequestCustomer?: (opts?: { complete?: boolean }) => void;
   /** Shows a second action: pay and hand the order over now (delivered). */
@@ -111,6 +113,7 @@ export function CollectPaymentModal({
   onConfirm,
   onRequestCustomer,
   onConfirmComplete,
+  payOnly = false,
   completeLabel = "✓ Pay & complete — hand over now",
   allowPartial = false,
   mode = "collect",
@@ -247,14 +250,15 @@ export function CollectPaymentModal({
     setLane({ key: "1", paymentMethodId: methodId, accountId: credit ? null : getAccId(methodId), amount: !credit && openAmount ? lane.amount : totalStr, tendered: "", referenceNo: "" });
   };
 
-  const submit = (payments: PaymentLineItem[], complete: boolean) => {
-    const meta = { paidAt: dated && paidAtLocal ? new Date(paidAtLocal).toISOString() : new Date().toISOString(), note: withNote && note.trim() ? note.trim() : null, wallet: walletUse.toNumber(), points: ptsUse.gt(0) ? D(pts).toNumber() : 0 };
+  const submit = (payments: PaymentLineItem[], complete: boolean, noPrint = false) => {
+    const meta = { paidAt: dated && paidAtLocal ? new Date(paidAtLocal).toISOString() : new Date().toISOString(), note: withNote && note.trim() ? note.trim() : null, wallet: walletUse.toNumber(), points: ptsUse.gt(0) ? D(pts).toNumber() : 0, noPrint };
     if (complete && onConfirmComplete) onConfirmComplete(payments, meta);
     else onConfirm(payments, meta);
   };
-  const submitMulti = (complete: boolean) => (lines: SplitLine[]) => submit(lines.map((l, i) => ({ ...l, key: String(i + 1) })), complete);
+  const submitMulti = (complete: boolean, noPrint = false) => (lines: SplitLine[]) => submit(lines.map((l, i) => ({ ...l, key: String(i + 1) })), complete, noPrint);
+  const skipPrint = payOnly && printsReceipt && !onConfirmComplete; // that slot is taken by "hand over now" on a kitchen cart
 
-  const handleConfirm = (complete = false) => {
+  const handleConfirm = (complete = false, noPrint = false) => {
     if (busy || ptsBad) return;
     // on a sheet that takes part of the amount (dues, wallet withdraw) what is left is not credit — only the credit method is
     if ((allowPartial ? laneCredit && totalCredit.gt(0.005) : totalCredit.gt(0.005)) && (!customer || customer.isDefault)) {
@@ -279,7 +283,7 @@ export function CollectPaymentModal({
       }
     }
     if (pay && isCash && D(pay.tendered).gt(0) && D(pay.tendered).lt(D(pay.amount))) { toast(`Cash received (${D(pay.tendered).toFixed(2)}) is less than the cash amount (${D(pay.amount).toFixed(2)})`, "error"); return; }
-    submit(pay ? [pay] : [], complete);
+    submit(pay ? [pay] : [], complete, noPrint);
   };
 
   const handleConfirmRef = useRef(handleConfirm);
@@ -517,6 +521,11 @@ export function CollectPaymentModal({
               {busy ? "Saving…" : completeLabel}
             </Button>
           )}
+          {skipPrint && (
+            <Button type="button" variant="secondary" className="mb-2 !h-11 w-full !text-[14px] font-bold" disabled={blocked} onClick={() => handleConfirm(false, true)}>
+              {busy ? "Saving…" : "Bill, no print"}
+            </Button>
+          )}
 
           <div className="grid grid-cols-3 gap-2 max-sm:sticky max-sm:bottom-0 max-sm:-mx-4 max-sm:-mb-4 max-sm:flex max-sm:border-t max-sm:border-line-soft max-sm:bg-white max-sm:px-3 max-sm:pt-2.5 max-sm:pb-[max(.75rem,env(safe-area-inset-bottom))]">
             <Button type="button" variant="secondary" className="!h-[46px] max-sm:hidden" onClick={onClose} hotkey="Esc">Back</Button>
@@ -536,7 +545,7 @@ export function CollectPaymentModal({
       {multi && (
         <MultiPay total={totalStr} sym={sym} methods={moneyMethods} accounts={accounts} paying={paying} start={multi} open={!!openAmount} allowAdvance={allowAdvance}
           rest={allowPartial ? "due" : named && canCredit ? "credit" : "none"} restName={customer?.name} busy={busy} error={error}
-          onClose={() => setMulti(null)} onConfirm={submitMulti(false)} onComplete={onConfirmComplete ? submitMulti(true) : undefined} completeLabel={completeLabel} />
+          onClose={() => setMulti(null)} onConfirm={submitMulti(false)} onComplete={onConfirmComplete ? submitMulti(true) : skipPrint ? submitMulti(false, true) : undefined} completeLabel={skipPrint ? "Bill, no print" : completeLabel} />
       )}
     </div>
   );

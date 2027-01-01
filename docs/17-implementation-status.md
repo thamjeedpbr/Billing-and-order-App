@@ -875,3 +875,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Purchase tiles keep to the person's own shops; a cancelled purchase is not "Not paid".
 - Repair › Daily trend, the repair list's dates, the repair dashboard figures and feedback dates use the shop's day.
 - No migration, no new permission. Tests: `tests/list-statistics.test.ts`.
+
+## POS: take the money without printing — 2027-01-01 — docs/43 §3.2
+- The payment screen has *DONE, NO PRINT* beside *DONE & PRINT* (Classic: *Bill, no print*), for a cart, an order, a kept bill and Multi-pay. Shown while the bill prints by itself; the bill can still be printed from the last screen or SALES.
+- Settings › POS settings says more plainly that an order prints a slip for the customer and one for the kitchen. No migration, no new permission.

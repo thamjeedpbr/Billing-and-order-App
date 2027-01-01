@@ -432,6 +432,7 @@ export const ml: Record<string, string> = {
   "1 item · tap to see": "1 സാധനം · കാണാൻ തൊടുക",
   // counter safety fixes (cart kept, register closed, receipt printing)
   "✅ DONE": "✅ ശരി",
+  "✅ DONE, NO PRINT": "✅ ശരി, പ്രിന്റ് വേണ്ട",
   "🖨 Print": "🖨 പ്രിന്റ്",
   "Print the receipt": "രസീത് പ്രിന്റ് ചെയ്യുക",
   "After each bill the receipt prints by itself": "ഓരോ ബില്ലിനു ശേഷവും രസീത് തനിയെ പ്രിന്റ് ആകും",

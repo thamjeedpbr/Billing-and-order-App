@@ -70,6 +70,8 @@ export type Done = {
   /** Billed order that can be handed over from the receipt popup. */
   /** Practice mode: nothing was posted, no bill number, no print. */
   practice?: boolean;
+  /** Paid with DONE, NO PRINT: the button says Print, not Print again. */
+  noPrint?: boolean;
   deliverOrderId?: number | null;
   /** Kitchen finished (or nothing to cook) when it was billed. */
   kitchenDone?: boolean;
