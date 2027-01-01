@@ -36,6 +36,9 @@ export const PLATFORM_SETTINGS = [
   // docs/31 §A4 — the website's own backups to Google Drive: a "Web application" OAuth client (the PCs' one above can't be used)
   { key: "gdrive.web_client_id", env: "GDRIVE_WEB_CLIENT_ID", group: "gdrive_web", label: "Client ID", secret: false, placeholder: "…apps.googleusercontent.com" },
   { key: "gdrive.web_client_secret", env: "GDRIVE_WEB_CLIENT_SECRET", group: "gdrive_web", label: "Client secret", secret: true, placeholder: "GOCSPX-…" },
+  // docs/41 §7 — messages to the Android app with the app closed: two files from our Firebase project (lib/fcm.ts)
+  { key: "firebase.app", env: "FIREBASE_APP", group: "firebase", label: "google-services.json", secret: false, placeholder: "Open the file, copy everything, paste it here" },
+  { key: "firebase.service_account", env: "FIREBASE_SERVICE_ACCOUNT", group: "firebase", label: "Service account private key", secret: true, placeholder: "Open the .json file, copy everything, paste it here" },
 ] as const satisfies ReadonlyArray<{ key: string; env: string; group: string; label: string; secret: boolean; placeholder: string; fallback?: string }>;
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTINGS)[number]["key"];

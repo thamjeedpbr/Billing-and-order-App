@@ -147,7 +147,8 @@ trying it: nobody is charged, so it doesn't count as a way to order, and the gue
 - The existing alert, now with the **table in large letters**. It rings until Accept, Reject or Review on any device;
   "Silence for 1 minute" stays. Same on admin, normal POS, simple POS, and the desktop app.
 - The alarm needs the app open on at least one device. For when it isn't, each phone or computer can switch on a message for new
-  orders: Settings › Order alerts › This device. It needs the website in Chrome or Edge; the Android app can't yet (§13).
+  orders: Settings › Order alerts › This device. In a browser it needs the website in Chrome or Edge. In the
+  **Android app** (versions after 0.2.140, on the **Online** connection) it goes through Firebase: docs/23 §New orders with the app closed.
 - **Desktop with cloud sync**: a guest's order wakes the company's PCs (`notifyOutsideOrder`, `lib/live.ts`), which pull it and tell their own
   screens (`/api/sync/run` → `notifyScreens`): it reaches the PC in about a second and rings there, also on tablets using that PC, and with the
   window minimised. Then the app shows a system notification too (`window.desktop.orderAlert`; desktop versions after 0.2.138); accepting on the PC tells
@@ -299,7 +300,7 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 - "Billed" on the Guests screen counts that phone's billed orders, without tests. Deleting a guest keeps the orders and the customer.
 - Tried with a real Chrome and Google's push service on a local copy: new order to staff, accepted to the guest. Not checked yet: a
   locked Android phone, an iPhone, Firefox and Edge.
-- Not built: ringing or messages in the Android staff app (it shows the website in a WebView, which has no Web Push; it needs Firebase),
+- Not built: messages to an Android app connected to a shop PC (the website doesn't know those tablets),
   "the guest has not been told yet" on a PC's Accept screen, and WhatsApp as a second way.
 - Not checked yet: a payment with a shop's own Razorpay test keys (tried with a stand-in for Razorpay; their real window does load).
 - Not checked yet: a design made by ChatGPT itself, and installing and ordering on a real iPhone and Android phone.

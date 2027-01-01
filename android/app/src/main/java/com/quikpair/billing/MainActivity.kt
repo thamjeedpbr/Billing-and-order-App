@@ -62,6 +62,7 @@ class MainActivity : Activity() {
     private val io = Executors.newCachedThreadPool()
     private val printers by lazy { BluetoothPrinters(this) }
     private val btWork = Executors.newSingleThreadExecutor() // one Bluetooth print at a time
+    private val notifyWaiting = mutableListOf<Int>() // switching on messages, waiting for the notification permission
     private val btWaiting = mutableListOf<Int>() // printer lists waiting for the "Nearby devices" permission
     private val ui = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("billing", Context.MODE_PRIVATE) }
@@ -141,13 +142,28 @@ class MainActivity : Activity() {
         // browser, with nothing ever going back to the website. Start again from the chosen connection instead.
         val restored = back != null && (back.startsWith(ASSETS) || allowed(Fallback.originOf(back)))
         if (!restored) open()
+        // started again from the recent apps list: that order was opened the first time
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) openOrder(intent)
     }
+
+    /** A tap on a new order's notification while the app is running. */
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); openOrder(intent) }
+    private fun openOrder(intent: Intent) {
+        val path = OrderPush.path(intent.getStringExtra(OrderPush.OPEN)) ?: return
+        intent.removeExtra(OrderPush.OPEN)
+        if (mode() == "online" && website != null) web.loadUrl(website + path)
+    }
+
+    private var inFront = false
+    private fun seen() { onWebsite = inFront && pageOrigin != null && pageOrigin == website }
+    override fun onPause() { inFront = false; seen(); super.onPause() }
 
     /** A hardware keyboard or a barcode scanner is use too (the idle check before going back to the website). */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean { fallback?.input(); return super.dispatchKeyEvent(event) }
 
     override fun onResume() {
         super.onResume()
+        inFront = true; seen(); OrderPush.clear(this)
         if (BuildConfig.SELF_UPDATE && !BuildConfig.OFFLINE) checkForUpdate() // the offline trial is its own app: the store version is not its update
         // Android may have stopped the tablet's own server while the app was in the background
         if (mode() == "tablet" && offline != null && offline?.state !is OfflineHost.State.Ready && offline?.state !is OfflineHost.State.Starting && web.url?.startsWith(ACTIVATE_PAGE) != true) startTablet()
@@ -414,6 +430,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIFY) {
+            val ids = notifyWaiting.toList(); notifyWaiting.clear()
+            for (id in ids) pushAddress(id)
+            return
+        }
         if (requestCode == REQ_BLUETOOTH) {
             val ids = btWaiting.toList(); btWaiting.clear()
             for (id in ids) btWork.execute { bridgeAnswer(id, printers.list().toString()) }
@@ -521,6 +542,7 @@ class MainActivity : Activity() {
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             onAsset = url.startsWith(ASSETS)
             pageOrigin = Fallback.originOf(url)
+            seen()
             if (mode() == "host" && pageOrigin != null && pageOrigin == shopPc()?.host?.origin) hostPath = Fallback.pathOf(url)
             if (mode() == "tablet" && pageOrigin != null && pageOrigin == tabletOrigin) tabletPath = Fallback.pathOf(url)
             fallback?.pageStarted(url)
@@ -632,6 +654,24 @@ class MainActivity : Activity() {
                     val bytes = runCatching { android.util.Base64.decode(v.optString("data"), android.util.Base64.DEFAULT) }.getOrNull()
                     answer(id, (if (bytes == null || bytes.isEmpty()) JSONObject().put("ok", false).put("error", "Nothing to print") else printers.write(v.optString("device"), bytes)).toString())
                 }
+                // new orders with the app closed (OrderPush.kt): the website's pages only, never a shop PC's
+                "pushState" -> if (hasPush()) runOnUiThread {
+                    OrderPush.address(this@MainActivity) { a ->
+                        answer(id, JSONObject().put("allowed", OrderPush.allowed(this@MainActivity)).put("address", a ?: JSONObject.NULL).put("kept", OrderPush.kept(this@MainActivity) ?: JSONObject.NULL).toString())
+                    }
+                }
+                "pushOn" -> if (hasPush()) runOnUiThread {
+                    val ready = try { OrderPush.configure(this@MainActivity, v) } catch (_: Exception) { null }
+                    if (ready != true) answer(id, pushFailed(if (ready == null) "google" else "restart"))
+                    else if (Build.VERSION.SDK_INT >= 33 && !has(android.Manifest.permission.POST_NOTIFICATIONS)) {
+                        notifyWaiting += id
+                        if (notifyWaiting.size == 1) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
+                    } else pushAddress(id)
+                }
+                "pushKeep" -> if (hasPush()) {
+                    OrderPush.keep(this@MainActivity, if (v.isNull("address")) null else v.optString("address").ifEmpty { null })
+                    answer(id, "{}")
+                }
                 "findHosts" -> io.execute {
                     val ports = v.optJSONArray("ports")?.let { a -> (0 until minOf(a.length(), 5)).map { a.optInt(it) } } ?: emptyList()
                     answer(id, foundJson(Net.findHosts(v.optString("business").ifEmpty { null }, ports)).toString())
@@ -641,8 +681,17 @@ class MainActivity : Activity() {
 
         private fun answer(id: Int, json: String) = bridgeAnswer(id, json)
 
+        /** This app can get new orders while closed (src/lib/desktop.ts offers `androidPush` only then). */
+        @JavascriptInterface fun hasPush(): Boolean = !BuildConfig.OFFLINE && website != null && pageOrigin == website
+
         /** This app can print to Bluetooth printers (src/lib/desktop.ts offers `bluetooth` only then). */
         @JavascriptInterface fun hasBluetooth(): Boolean = allowed(pageOrigin) && printers.present()
+    }
+
+    private fun pushFailed(error: String) = JSONObject().put("ok", false).put("error", error).toString()
+    private fun pushAddress(id: Int) {
+        if (!OrderPush.allowed(this)) return bridgeAnswer(id, pushFailed("blocked"))
+        OrderPush.address(this) { a -> bridgeAnswer(id, if (a == null) pushFailed("google") else JSONObject().put("ok", true).put("address", a).toString()) }
     }
 
     private fun bridgeAnswer(id: Int, json: String) = runOnUiThread {
@@ -761,5 +810,9 @@ class MainActivity : Activity() {
         /** The largest file a page may hand to saveFile: about 30 MB once decoded. */
         const val MAX_SAVE_BASE64 = 40_000_000
         const val REQ_BLUETOOTH = 46
+        const val REQ_NOTIFY = 47
+        /** The website is on screen right now, so its own alert rings (OrderPushService). */
+        @Volatile var onWebsite = false
+            private set
     }
 }

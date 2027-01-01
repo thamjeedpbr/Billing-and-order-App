@@ -4,13 +4,14 @@ import { useRouter } from "next/navigation";
 import { Button, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { Box } from "@/components/admin/ui";
-import { savePlatformSettings, sendTestEmail, sendTestOtp, type PlatformSettingView } from "@/lib/services/platform-settings-admin";
+import { checkFirebase, savePlatformSettings, sendTestEmail, sendTestOtp, type PlatformSettingView } from "@/lib/services/platform-settings-admin";
 
 const GROUPS: Array<{ key: string; title: string; hint: string }> = [
   { key: "otp", title: "WhatsApp sign-in codes", hint: "The platform's WhatsApp Business number that sends shop-front customers their sign-in code (every shop shares it). The template must be an approved Authentication template." },
   { key: "webhook", title: "WhatsApp delivery updates", hint: "Meta calls this address when a code could not be delivered, so the customer is told at once." },
   { key: "mail", title: "Email", hint: "Sends the welcome email to a new company's owner, plan-ending reminders (30, 15, 7, 5, 3, 2, 1 and 0 days before) and password-reset links. Provider: brevo. The from email must be a verified sender in the provider's account." },
   { key: "youtube", title: "Video evidence — YouTube", hint: "The Google OAuth client (YouTube Data API v3 on) that shops connect their own channel through, and the platform channel shops use when they don't connect one. Redirect URI: <app address>/api/video/google/callback. Videos are uploaded unlisted. Save the client, then connect your own channel below." },
+  { key: "firebase", title: "Android app messages — Firebase", hint: "New orders ring on the Android app while it is closed. In your Firebase project, add an Android app with the package name com.quikpair.billing and download google-services.json. Then Project settings › Service accounts › Generate new private key. Paste both files here, save, and check." },
 ];
 
 function Source({ r }: { r: PlatformSettingView }) {
@@ -29,6 +30,7 @@ export function IntegrationsForm({ rows, webhookUrl, youtubeChannel }: { rows: P
   const [testing, setTesting] = useState(false);
   const [mailTo, setMailTo] = useState("");
   const [mailing, setMailing] = useState(false);
+  const [checking, setChecking] = useState(false);
   const dirty = Object.keys(vals).length > 0;
   const youtubeReady = ["youtube.client_id", "youtube.client_secret"].every((k) => rows.some((r) => r.key === k && r.source !== "none"));
   // Google sends the Super admin back here with what happened (/api/video/google/callback)
@@ -60,6 +62,14 @@ export function IntegrationsForm({ rows, webhookUrl, youtubeChannel }: { rows: P
     const r = await sendTestOtp({ phone });
     setTesting(false);
     if (r.ok) toast("Test code sent: 123456"); else toast(r.error.fieldErrors?.phone?.[0] ?? r.error.message, "error");
+  };
+
+  const firebaseReady = ["firebase.app", "firebase.service_account"].every((k) => rows.some((r) => r.key === k && r.source !== "none"));
+  const checkMessages = async () => {
+    setChecking(true);
+    const r = await checkFirebase({});
+    setChecking(false);
+    if (r.ok) toast("Firebase works. Tablets can now switch on messages"); else toast(r.error.message, "error");
   };
 
   const testEmail = async () => {
@@ -100,6 +110,11 @@ export function IntegrationsForm({ rows, webhookUrl, youtubeChannel }: { rows: P
                 <div className="mt-1 flex items-end gap-2 border-t border-line-soft pt-2.5">
                   <Field label="Send a test email to"><Input type="email" value={mailTo} onChange={(e) => setMailTo(e.target.value)} placeholder="you@example.com" /></Field>
                   <Button type="button" variant="secondary" disabled={mailing || !mailTo.trim() || dirty} title={dirty ? "Save first" : undefined} onClick={testEmail}>{mailing ? "Sending…" : "Send"}</Button>
+                </div>
+              )}
+              {g.key === "firebase" && (
+                <div className="mt-1 flex items-center border-t border-line-soft pt-2.5">
+                  <Button type="button" variant="secondary" disabled={!firebaseReady || checking || dirty} title={dirty ? "Save first" : !firebaseReady ? "Save both files first" : undefined} onClick={checkMessages}>{checking ? "Checking…" : "Check"}</Button>
                 </div>
               )}
               {g.key === "youtube" && (

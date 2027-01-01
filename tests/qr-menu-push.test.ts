@@ -1,4 +1,4 @@
-import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
+import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify, generateKeyPairSync } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
 import { and, eq } from "drizzle-orm";
@@ -102,6 +102,10 @@ const dbUrl = (name: string) => { const u = new URL(testUrl); u.pathname = `/${n
   let settings: Record<string, unknown> = {};
   /** What each browser was sent, by address. */
   let sent: Array<{ to: string; body: Buffer }> = [], answer = 201;
+  /** What Firebase was asked to send to the Android app. */
+  type AppMessage = { token: string; data: Record<string, string>; android: object };
+  let app: AppMessage[] = [], unregistered = false;
+  const GOOGLE = { project_info: { project_id: "shop-app", project_number: "123" }, client: [{ client_info: { mobilesdk_app_id: "1:123:android:fff", android_client_info: { package_name: "com.other.app" } } }, { client_info: { mobilesdk_app_id: "1:123:android:abc", android_client_info: { package_name: "com.quikpair.billing" } }, api_key: [{ current_key: "k".repeat(39) }] }] };
   const got = (b: ReturnType<typeof browser>) => sent.filter((x) => x.to === b.sub.endpoint).map((x) => b.read(x.body));
   const staff = async (roles: { admin?: boolean; perms?: string[]; loc?: number; everywhere?: boolean }) => {
     const nm = `u${++n}`, [u] = await db.insert(s.users).values({ authUserId: crypto.randomUUID(), businessId: me.business.id, username: nm, firstName: nm }).returning();
@@ -147,12 +151,17 @@ const dbUrl = (name: string) => { const u = new URL(testUrl); u.pathname = `/${n
     settings = ((await db.select({ x: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, me.business.id)))[0]!.x ?? {}) as Record<string, unknown>;
     const real = globalThis.fetch;
     vi.stubGlobal("fetch", async (u: string | URL, init?: RequestInit) => {
+      if (String(u) === "https://oauth2.googleapis.com/token") return Response.json({ access_token: "pass", expires_in: 3600 });
+      if (String(u) === "https://fcm.googleapis.com/v1/projects/shop-app/messages:send") {
+        if (unregistered) return Response.json({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } }, { status: 404 });
+        app.push((JSON.parse(String(init!.body)) as { message: AppMessage }).message); return Response.json({ name: "x" });
+      }
       if (!pushService(String(u))) return real(u, init);
       if (answer < 300) sent.push({ to: String(u), body: Buffer.from(init!.body as Uint8Array) });
       return new Response(null, { status: answer });
     });
   }, 180_000);
-  afterEach(async () => { sent = []; answer = 201; await db.update(s.documents).set({ status: "cancelled", updatedAt: new Date(0) }).where(eq(s.documents.type, "sales_order")); await noStaff(); await alerts({}); });
+  afterEach(async () => { sent = []; answer = 201; app = []; unregistered = false; await db.update(s.documents).set({ status: "cancelled", updatedAt: new Date(0) }).where(eq(s.documents.type, "sales_order")); await noStaff(); await alerts({}); });
   afterAll(async () => { vi.unstubAllGlobals(); await sql?.end(); await (db as unknown as { $client: postgres.Sql })?.$client.end(); await admin?.unsafe(`drop database if exists ${name} with (force)`); await admin?.end(); });
 
   it("makes one key for the platform and keeps it sealed", async () => {
@@ -228,6 +237,33 @@ const dbUrl = (name: string) => { const u = new URL(testUrl); u.pathname = `/${n
     await set(o, { meta: { ...(d.meta as object), online: { ...(d.meta as { online: object }).online, payment: "online", paymentStatus: "paid" } } }); await tell(); expect(got(cook.b)).toHaveLength(1); expect(got(boss.b)).toEqual([]);
     await db.update(s.documents).set({ createdAt: new Date(Date.now() - 6 * 60_000) }).where(eq(s.documents.id, d.id)); await push.tellMissed();
     expect(got(boss.b).map((x) => x.body)).toEqual(["Table 1 · Waiting for 6 minutes"]); expect(got(cook.b)).toHaveLength(1);
+  });
+  it("rings the Android app through Firebase: the same order, once, and follows or forgets the tablet", async () => {
+    const see = ["sales_order.view_all", "sales_order.confirm"], who = await staff({ perms: see, loc: id.loc }), other2 = await staff({ perms: see, loc: id.loc2 });
+    await noStaff();
+    const fcm = (x: string) => ({ endpoint: `fcm:${x.repeat(30)}`, p256dh: "", auth: "" }), a = fcm("a"), b = fcm("b");
+    const keep = (session: typeof who.session, v: typeof a) => db.transaction((t) => push.staffPushTx(t, session, v));
+    await keep(who.session, a);
+    await expect(db.transaction((t) => push.staffPushTx(t, who.session, { ...a, endpoint: "https://10.0.0.1/x" }))).rejects.toThrow("can't get messages");
+    expect(await push.guestPush(table, { device: device(), sub: a })).toEqual({ ok: false }); // staff only
+    // not set up yet: nothing is sent, and the message isn't lost
+    const o = await place(device()); await tell(); expect(app).toEqual([]); expect(await push.androidPush()).toBeNull();
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+    process.env.FIREBASE_SERVICE_ACCOUNT = JSON.stringify({ type: "service_account", project_id: "shop-app", client_email: "a@shop-app.iam.gserviceaccount.com", private_key: privateKey });
+    process.env.FIREBASE_APP = JSON.stringify(GOOGLE);
+    try {
+      expect(await push.androidPush()).toEqual({ projectId: "shop-app", senderId: "123", appId: "1:123:android:abc", apiKey: "k".repeat(39) });
+      await Promise.all([tell(), tell()]); await tell();
+      const url = `/sales/orders/${(await doc(o)).id}`;
+      expect(app).toEqual([{ token: "a".repeat(30), data: { title: "New order", body: "Table 1 \u00b7 Waiting for you to accept", url, tag: expect.any(String) }, android: { priority: "HIGH", ttl: "900s" } }]);
+      // a new address from Firebase: only the person's own moves
+      const move = (session: typeof who.session, from: string, to: string) => db.transaction((t) => push.staffPushMoveTx(t, session, from, to));
+      expect(await move(other2.session, a.endpoint, b.endpoint)).toBe(false); expect(await move(who.session, a.endpoint, b.endpoint)).toBe(true);
+      await tell(); expect(app).toHaveLength(1); // the same tablet: not told twice
+      await place(device()); await tell(); expect(app.at(-1)!.token).toBe("b".repeat(30));
+      // the app was removed
+      unregistered = true; await place(device()); await tell(); expect(await db.select().from(s.pushSubscriptions)).toEqual([]);
+    } finally { delete process.env.FIREBASE_SERVICE_ACCOUNT; delete process.env.FIREBASE_APP; }
   });
   it("lists the guests of this shop, and forgets one", async () => {
     const d = device(), b = browser(), first = await place(d, { name: "Ravi", phone: "9876543210" }); await push.guestPush(table, { device: d, sub: b.sub });

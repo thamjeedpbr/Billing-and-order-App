@@ -8,6 +8,8 @@ type DesktopBridge = {
   isDesktop: true; platform: string;
   /** `ask`: the system's print dialog this once, whatever printer is chosen (newer desktop apps — those with `printers`). */
   print: (kind: "receipt" | "document", o?: { ask?: boolean }) => Promise<{ ok: boolean; error?: string }>;
+  /** Android app, newer versions, on the website only: new orders with the app closed. */
+  androidPush?: AndroidPush;
   /** Windows / Mac app, newer versions: a system notification for a new order while the window is not in front. */
   orderAlert?: (v: { title: string; body: string }) => Promise<boolean>;
   /** Windows / Mac app, newer versions: "Printer for this counter" — the same choice as the app's Printers menu. */
@@ -81,9 +83,18 @@ export type BluetoothBridge = {
   list: () => Promise<{ ok: true; devices: BluetoothDevice[] } | { ok: false; error: string }>;
   write: (device: string, base64: string) => Promise<{ ok: boolean; error?: string }>;
 };
+/** Which Firebase project the Android app listens to (lib/fcm.ts FirebaseApp). */
+export type AndroidPushConfig = { projectId: string; appId: string; apiKey: string; senderId: string };
+export type AndroidPush = {
+  /** `address`: where messages for this tablet go now; `kept`: the one the website was last given. */
+  state: () => Promise<{ allowed: boolean; address: string | null; kept: string | null }>;
+  /** Asks for the notification permission when needed. `blocked` = not allowed; `google` = no Google Play services, or no internet. */
+  on: (c: AndroidPushConfig) => Promise<{ ok: true; address: string } | { ok: false; error: "blocked" | "google" | "restart" }>;
+  keep: (address: string | null) => Promise<unknown>;
+};
 /** What the Android app puts on the page (MainActivity.Bridge): plain strings; slow calls answer through __billingAndroid.done. */
 type AndroidBridge = { rememberHosts: (json: string) => boolean; request: (id: number, op: string, json: string) => void; version: () => string;
-  /** Newer apps only. */ connection?: () => string; changeConnection?: () => void; hasBluetooth?: () => boolean;
+  /** Newer apps only. */ connection?: () => string; changeConnection?: () => void; hasBluetooth?: () => boolean; hasPush?: () => boolean;
   /** Newer apps only: write a file the page made to the tablet's Downloads folder (lib/download.ts). False when it couldn't. */
   saveFile?: (name: string, mime: string, base64: string) => boolean };
 declare global { interface Window { desktop?: DesktopBridge; BillingAndroid?: AndroidBridge; __billingAndroid?: { done: (id: number, json: string) => void } } }
@@ -104,6 +115,9 @@ function fromAndroid(a: AndroidBridge): DesktopBridge {
       connection: () => { try { const c = JSON.parse(a.connection!()) as { mode?: string; label?: string }; return c.mode ? { mode: c.mode === "host" ? "host" : "online", label: c.label ?? "" } : null; } catch { return null; } },
       changeConnection: () => a.changeConnection!(),
     } : {}),
+    ...(a.hasPush?.() ? { androidPush: {
+      state: () => ask("pushState", {}), on: (c) => ask("pushOn", c), keep: (address) => ask("pushKeep", { address }),
+    } satisfies AndroidPush } : {}),
     ...(a.hasBluetooth?.() ? { bluetooth: {
       list: () => ask("btList", {}),
       write: (device: string, data: string) => ask("btWrite", { device, data }),
