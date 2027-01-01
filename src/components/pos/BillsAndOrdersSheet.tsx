@@ -10,6 +10,7 @@ import { Sheet } from "./Sheet";
 import type { Parked, Pending } from "./types";
 import { PhoneText } from "@/components/phone/PhoneText";
 import { displayTimeZone } from "@/lib/format";
+import { NewOrdersNotice } from "@/components/orders/OrderAlerts";
 import { OnlineTag } from "@/components/documents/ListCells";
 
 /** Past what was loaded, a search asks the server too (a short pause, the latest answer wins). `rows` are the finds for `q`. */
@@ -278,6 +279,7 @@ export function BillsAndOrdersSheet({
       {/* Tab 2: orders at the station or waiting to be handed over */}
       {activeTab === "orders" && (
         <>
+          <NewOrdersNotice />
           {filteredOrders.length === 0 ? (
             <div className="py-12 text-center text-ink-soft">
               <div className="mb-1 text-[17px] font-semibold text-ink">{search ? (lookingUp ? "Searching all open orders…" : "Nothing matches") : "No orders waiting"}</div>

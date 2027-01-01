@@ -36,12 +36,14 @@ export const orderAcceptSchema = z.object({
   askTime: z.boolean(),
   minutes: z.number().int().min(1, "At least 1 minute").max(600, "Up to 600 minutes"),
   reasons: z.array(z.string().trim().min(1).max(80)).min(1, "Keep at least one reason").max(MAX_REASONS, `Up to ${MAX_REASONS} reasons`),
+  /** an order for the walk-in customer may be billed and handed over unpaid; off = walk-ins pay in full */
+  walkInUnpaid: z.boolean().default(false),
 });
 export type OrderAlerts = z.infer<typeof orderAlertsSchema>;
 export type OrderAccept = z.infer<typeof orderAcceptSchema>;
 
 export const DEFAULT_ALERTS: OrderAlerts = { enabled: true, online: true, staff: false, ring: "until", sound: "bell", roleIds: null, shopHours: false, owner: true, ownerMinutes: 5 };
-export const DEFAULT_ACCEPT: OrderAccept = { online: "staff", staff: "auto", askTime: true, minutes: 20, reasons: ["Out of stock", "Shop is closing", "Too far to deliver", "Could not reach the customer"] };
+export const DEFAULT_ACCEPT: OrderAccept = { online: "staff", staff: "auto", askTime: true, minutes: 20, reasons: ["Out of stock", "Shop is closing", "Too far to deliver", "Could not reach the customer"], walkInUnpaid: false };
 
 const saved = (settings: Record<string, unknown> | null | undefined, key: string) => (settings?.[key] ?? {}) as Record<string, unknown>;
 /** What is saved, with the defaults for anything missing or no longer valid. */

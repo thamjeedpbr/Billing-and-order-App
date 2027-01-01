@@ -1,5 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { fmt } from "@/components/documents/money";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { useNow } from "@/components/ui/useNow";
@@ -86,6 +87,9 @@ export function PhoneOrderCard({ r, href, steps }: { r: Row; href: string; steps
       : can.bill && <button key="b" type="button" disabled={off} onClick={() => void steps.bill(o)} className={`${BTN} ${MAIN} flex-[2]`}>{mine ? "Billing…" : `Bill ${fmt(r.grandTotal, sym)}`}</button>,
   ] : [];
   const shown = buttons.filter(Boolean);
+  const unbilled = r.type === "sales_order" && (stage === "New" || stage === "Preparing" || stage === "Ready") && !billed(r);
+  const later = unbilled && !paidUp && steps.canOwe(r.walkIn) && (stage !== "New" || can.accept);
+  const collect = can.receive && billed(r) && !paidUp && r.billId ? r.billId : null;
   return (
     <div data-card-href={href} className={`cursor-pointer rounded-2xl bg-white active:bg-zebra ${stage === "New" ? "border-2 border-accent px-[13px] py-[11px]" : "border border-line px-3.5 py-3"}`}>
       <div className="flex items-start gap-[11px]">
@@ -97,6 +101,10 @@ export function PhoneOrderCard({ r, href, steps }: { r: Row; href: string; steps
       {stage === "Rejected" && r.cancelledReason && <p className="mt-2 rounded-lg bg-stop-soft px-2.5 py-1.5 text-[13.5px] font-medium text-stop">{r.cancelledReason}</p>}
       {pills.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{pills}</div>}
       {shown.length > 0 && <div className="mt-[11px] flex cursor-default gap-2" onClick={(e) => e.stopPropagation()}>{shown}</div>}
+      {(later || collect) && <div className="mt-2 flex cursor-default gap-2" onClick={(e) => e.stopPropagation()}>
+        {later && <button type="button" disabled={off} onClick={() => steps.owe(o)} className={`${BTN} ${PLAIN}`}>Give, pay later</button>}
+        {collect && <Link href={`/sales/${collect}`} className={`${BTN} ${PLAIN}`}>Receive {fmt(Number(r.grandTotal) - Number(r.paidTotal), sym)}</Link>}
+      </div>}
     </div>
   );
 }

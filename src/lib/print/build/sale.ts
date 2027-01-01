@@ -65,6 +65,12 @@ export type PrintAs = {
   status?: PrintDoc["status"];
 };
 /** ZATCA: a bill that used an advance names the advance invoice and what it deducted (services/zatca.ts zatcaSignTx). */
+/** Only a bill that got price-group prices says "You saved"; its bill discount counts too. */
+function youSaved(meta: unknown, discount: string) {
+  const group = D((meta as { groupSaving?: string } | null)?.groupSaving);
+  return group.gt(0) ? group.plus(D(discount)) : group;
+}
+
 function lessAdvance(meta: unknown): NonNullable<PrintAs["refs"]> {
   const kept = ((meta as Record<string, unknown> | null)?.zatcaPrepaid ?? []) as Array<{ id: string; taxable: string; tax: string }>;
   return kept.map((p) => ({ label: "Less advance", labelAr: "يخصم دفعة مقدمة", value: `${p.id} · ${D(p.taxable).plus(D(p.tax)).toFixed(2)}` }));
@@ -227,6 +233,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
       shipping: s2(D(sale.shippingCharges)),
       otherCharges: (sale.otherCharges ?? []).filter((x) => Number(x.amount)).map((x) => ({ label: x.label || "Other charges", amount: s2(D(x.amount)) })),
       roundOff: s2(D(sale.roundOff)), grand: s2(D(sale.grandTotal)), paid: s2(D(sale.paidTotal)), due: s2(Decimal.max(due, 0)),
+      saved: s2(youSaved(sale.meta, sale.discountAmount)),
     },
     taxSummary, hsnSummary, rateSummary,
     // a cancelled bill's payment and its refund cancel out: neither prints

@@ -12,7 +12,7 @@ import { AR, heading, label, lineDiscountText, numberLabelOf, sellerNames, words
 import { F, Sections } from "@/components/print/blocks/a4";
 import { FieldSlot } from "@/components/print/arrange";
 import { fieldShown, type TemplateSettings } from "@/lib/print/settings";
-import { LoyaltyLine, ThermalFooter, ThermalHtml, ThermalQr, ThermalSheet } from "@/components/print/blocks/thermal";
+import { LoyaltyLine, ThermalFooter, ThermalHtml, ThermalQr, ThermalSheet, YouSaved } from "@/components/print/blocks/thermal";
 import { ARABIC_COUNTRIES } from "@/lib/tax-system";
 import type { TemplateProps } from "./page";
 
@@ -124,6 +124,7 @@ export function T80Market({ doc, s, autoClose }: TemplateProps) {
             <Row s={s} k="totals.roundOff" en="Round Off" ar="التقريب" bi={bi} value={f.n2(t.roundOff)} />
             <hr className="solid" />
             <div className="grand"><span>{label(s, "grand", "Invoice Total")}{bi && <span className="ar">{AR.grand}</span>}</span><span className="num">{f.money(t.grand)}</span></div>
+            <YouSaved doc={doc} f={f} />
           </div>),
           words: noPrices || (!words.en && !words.ar) ? null : (<div className="sm" style={{ marginTop: 2 }}>
             {words.en && <div>{words.en}</div>}

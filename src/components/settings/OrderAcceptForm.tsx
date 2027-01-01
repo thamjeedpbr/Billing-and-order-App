@@ -33,6 +33,9 @@ export function OrderAcceptForm({ initial, store }: { initial: OrderAccept; stor
         <Row label="Ask how long it takes" hint="Sets the time the order will be ready"><Toggle label="Ask how long it takes" on={v.askTime} onChange={(askTime) => set({ askTime })} /></Row>
         {v.askTime && <Row as="label" label="Usual time, in minutes" hint="Used when an order is accepted without opening it"><Input type="number" min={1} max={600} value={v.minutes || ""} onChange={(e) => set({ minutes: Number(e.target.value) })} className="!w-24 text-center" /></Row>}
       </Rows>
+      <Rows title="Payment">
+        <Row label="Walk-in orders can be given unpaid" hint="Staff choose on each order: take the money, or hand it over and mark it paid later"><Toggle label="Walk-in orders can be given unpaid" on={v.walkInUnpaid} onChange={(walkInUnpaid) => set({ walkInUnpaid })} /></Row>
+      </Rows>
       <Rows title="Reasons to reject">
         {v.reasons.map((r, i) => (
           <div key={i} className="flex items-center gap-2 border-b border-line-soft py-2"><Input value={r} maxLength={80} aria-label={`Reason ${i + 1}`} onChange={(e) => set({ reasons: v.reasons.map((x, j) => (j === i ? e.target.value : x)) })} />

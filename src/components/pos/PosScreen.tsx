@@ -1721,7 +1721,7 @@ export function PosScreen({
       )}
       {confirmDialog}
       {/* last, so it opens above the payment window that sent the bill */}
-      {zatcaFix && <ZatcaFixModal message={zatcaFix} contactId={customer?.id ?? null} onWalkIn={() => { setCustomer(null); setZatcaFix(null); }} onClose={() => setZatcaFix(null)} />}
+      {zatcaFix && <ZatcaFixModal message={zatcaFix} contactId={customer?.id ?? null} onWalkIn={() => { setCustomer(null); setPriceGroupId(defaultPriceGroupId); setZatcaFix(null); }} onClose={() => setZatcaFix(null)} />}
     </div>
     </CounterPrinterProvider>
     </ReceiptPrintProvider>

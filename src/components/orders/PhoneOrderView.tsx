@@ -11,7 +11,7 @@ import { reviewOrders } from "@/lib/services/order-actions";
 import { fmtDateTime, itemName } from "@/lib/format";
 import { PAY_WORDS, READY_MINUTES } from "@/lib/order-alerts";
 import { kindLabel, orderStage, PhoneIcon, Pill, span } from "./PhoneOrderCard";
-import { BTN, MAIN, STOP, useOrderSteps, type StepOrder } from "./useOrderSteps";
+import { BTN, MAIN, PLAIN, STOP, useOrderSteps, type StepOrder } from "./useOrderSteps";
 
 type Order = NonNullable<Awaited<ReturnType<typeof import("@/lib/services/sales-orders").getSalesOrder>>>;
 
@@ -79,6 +79,7 @@ export function PhoneOrderView({ order, payments, canBlock, canSaveAddress }: { 
             <div className="flex flex-wrap gap-2" role="group" aria-label="Ready in">{[...new Set([...READY_MINUTES.slice(0, 4), minutes])].sort((x, y) => x - y).map((m) => (
               <button key={m} type="button" aria-pressed={mins === m} onClick={() => setMins(m)} className={`h-11 rounded-full border px-3.5 text-[14.5px] ${mins === m ? "border-accent bg-accent font-semibold text-white" : "border-line bg-white font-medium"}`}>{m} min</button>))}</div></div>
         )}
+        {!billed && (stage === "New" ? can.accept : stage === "Preparing" || stage === "Ready") && due > 0.005 && steps.canOwe(order.customer?.isDefault ?? true) && <button type="button" disabled={off} onClick={() => steps.owe(o)} className={`${BTN} ${PLAIN} !flex-none`}>Give, pay later</button>}
         {order.source === "web" && <OnlineOrderCard orderId={order.id} meta={(order.meta ?? {}) as Record<string, unknown>} address={null} customerName={order.customer?.displayName ?? null} canBlock={canBlock} canSaveAddress={canSaveAddress} payments={payments} canRefund={can.refund} sym={sym} />}
         {cancellable && <button type="button" disabled={off} onClick={() => steps.reject(o)} className={`${BTN} ${STOP} !flex-none`}>Cancel this order</button>}
       </div>

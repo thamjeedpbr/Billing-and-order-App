@@ -45,6 +45,12 @@ export function NewOrdersBadge({ className = "ml-1.5" }: { className?: string })
   return n ? <span aria-label={`${n} new order${n === 1 ? "" : "s"}`} className={`inline-grid h-[18px] min-w-[18px] place-items-center rounded-full bg-stop px-1 text-[11px] font-bold leading-none text-white ${className}`}>{n > 99 ? "99+" : n}</span> : null;
 }
 
+/** On the POS's order lists, which hold accepted orders only: the ones still waiting are on the Orders list. */
+export function NewOrdersNotice() {
+  const { waiting: n } = useContext(Ctx);
+  return n ? <Link href="/sales/orders?status=new" className="mb-3 flex items-center justify-between gap-3 rounded-lg border-2 border-accent bg-white px-3 py-2.5 text-[14.5px] font-semibold text-ink">{n} new order{n === 1 ? "" : "s"} not accepted yet<span className="text-accent">Open</span></Link> : null;
+}
+
 /** The New tab with nothing in it. */
 export function NoNewOrders() {
   const { alerts } = useContext(Ctx); const prefs = useRingPrefs();

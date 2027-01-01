@@ -109,6 +109,7 @@ export function renderPrintDocText(doc: PrintDoc, s: TemplateSettings, width = 4
   push(eq);
   push(row(label(s, "grand", "TOTAL").toUpperCase(), f.money(t.grand)));
   push(eq);
+  if (Number(t.saved) > 0.004 && doc.status !== "cancelled") push(row("You saved", f.money(t.saved!)));
   if (s.totals.taxSummary) {
     if (doc.tax.india && t.gst && doc.flags.showTax) {
       if (doc.interState) push(row("  IGST (incl.)", f.money(t.gst.igst)));

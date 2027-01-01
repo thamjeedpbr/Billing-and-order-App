@@ -339,7 +339,7 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
     if (input.requirePaid && unpaid.gt(0.005)) {
       throw new AppError(`Order has an unpaid balance of ${unpaid.toFixed(2)}. Please collect payment before delivering.`);
     }
-    const inv = await saveSaleTx(tx, session, parsed.data, { unnumbered: !!input.appendTo, signLater: true, points: input.points });
+    const inv = await saveSaleTx(tx, session, parsed.data, { unnumbered: !!input.appendTo, signLater: true, points: input.points, walkInMayOwe: orderAcceptOf(session.business!.settings as Record<string, unknown>).walkInUnpaid });
 
     // Move the advance to the invoice, capped at what the new payments left open; refund anything above it.
     // saveSaleTx allocated max(total − advance, 0) − due of new money, so the room left for the advance is:
@@ -456,6 +456,30 @@ export const invoiceFromOrder = action({
   permission: 'sales_order.create_invoice',
   run: async (input, session) => {
     return internalInvoiceFromOrder({ ...input, forceKitchen: input.markDelivered && input.forceKitchen }, session);
+  },
+});
+
+/**
+ * "Give, pay later": the order is billed with no new money and handed over, whether or not anyone accepted it first.
+ * The bill stays due until the money is received on it. A walk-in only when the shop allows it (Settings › Accepting orders).
+ */
+export const giveUnpaid = action({
+  schema: z.object({ orderId: z.coerce.number().int() }),
+  permission: "sales_order.create_invoice",
+  run: async ({ orderId }, session) => {
+    if (!can(session, "sale.credit_sale")) throw new AppError("You need permission: sale.credit_sale (credit sale)");
+    const db = await getDb(); const bid = session.business!.id;
+    const [d] = await db.select({ status: s.documents.status, kitchen: s.documents.isKitchenOrder, kitchenStatus: s.documents.kitchenStatus, walkIn: s.contacts.isDefault }).from(s.documents)
+      .leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(and(eq(s.documents.id, orderId), eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order")));
+    if (!d) throw new AppError("Order not found");
+    if ((d.walkIn ?? true) && !orderAcceptOf(session.business!.settings as Record<string, unknown>).walkInUnpaid) throw new AppError("Walk-in customers must pay in full. The owner can change this in Settings › Accepting orders.");
+    // a weight nobody has put in can't be billed as ordered
+    if (d.kitchen && d.kitchenStatus !== "ready" && d.kitchenStatus !== "served" && await db.transaction((tx) => hasItemToWeigh(tx, orderId))) throw new AppError("Weigh the items and press Ready first");
+    if (d.status === "draft") {
+      if (!can(session, "sales_order.confirm")) throw new AppError("You need permission: sales_order.confirm");
+      await db.transaction((tx) => acceptOrderTx(tx, bid, orderId, { userId: session.user.id, session }));
+    }
+    return internalInvoiceFromOrder({ orderId, payments: [], markDelivered: true, forceKitchen: true }, session);
   },
 });
 
@@ -811,6 +835,7 @@ export async function listSalesOrders(session: Session, q: OrderListQuery & { pa
     cancelledReason: s.documents.cancelledReason,
     cancelledAt: s.documents.cancelledAt,
     /** the bill an invoiced order became */
+    billId: sql<number | null>`(select b.id from documents b where b.id = ${s.documents.parentId} and b.type = 'sale')`,
     billNo: sql<string | null>`(select b.doc_no from documents b where b.id = ${s.documents.parentId} and b.type = 'sale')`,
     /** when the kitchen (or, with no kitchen items, the counter) started on it, and when it was finished */
     preparingAt: sql<string | null>`coalesce((select min(tl.preparing_at) from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id where kt.document_id = ${s.documents.id}), (${s.documents.meta}->>'preparingAt')::timestamptz)`,

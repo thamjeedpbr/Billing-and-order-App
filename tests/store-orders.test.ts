@@ -296,7 +296,7 @@ run("Store API v1 (cart and orders)", () => {
     expect((await doc(Number(b.id))).status).toBe("ready");
 
     // "accept by itself": straight to Preparing, and still told to the shop
-    await db.transaction(async (tx) => flow.saveOrderSettings(tx, await session(all), "orderAccept", { online: "auto", staff: "auto", askTime: true, minutes: 15, reasons: ["Out of stock"] }));
+    await db.transaction(async (tx) => flow.saveOrderSettings(tx, await session(all), "orderAccept", { online: "auto", staff: "auto", askTime: true, minutes: 15, reasons: ["Out of stock"], walkInUnpaid: false }));
     const c = await place("98473 00003", ids.pizza, 1);
     expect(c).toMatchObject({ status: "confirmed" });
     p = await flow.orderPoll(await session(all));

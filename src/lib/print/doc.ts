@@ -102,6 +102,8 @@ export type PrintTotals = {
   grand: string;
   paid: string;
   due: string;
+  /** "You saved": price-group saving plus the bill discount; "0.00" on a bill at normal prices */
+  saved?: string;
 };
 
 export type PrintQr = { kind: "zatca" | "irn"; svg: string; /** the encoded text, for a printer that draws its own QR (ESC/POS) */ text?: string };

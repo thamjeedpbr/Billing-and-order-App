@@ -8,6 +8,8 @@ Reference: `SellingPriceGroupController`, `selling_price_groups`, `variation_gro
 - The customer form has the price group next to the mobile number; setting it needs `contact.customer.set_price_group`. It counts for products, repair charges and parts on a repair job (modules/repair.md §Repair prices).
 - Permission `price_group.access.{id}` controls which groups a user can pick at POS; `access_default_selling_price` equivalent = `price_group.access.default`.
 
+- **You saved** (2027-01-01): a sale or order on a price group keeps `documents.meta.groupSaving` (normal selling price × qty − line total, never below 0 per line, as of saving). Printed bills show "You saved ₹X" under the total, including any bill discount. Bills at normal prices print nothing.
+
 ## Screens
 - **/products/price-groups** — list with active toggle, count of priced variations, default-for-locations.
 - **/products/price-groups/[id]/prices** — editable grid: Product · Variation · Default price · [Group price] · Type. Filters by category/brand; inline edit; paste from Excel; **Bulk update**: "set = default − 10 %" or "+ ₹5" for filtered rows with preview; Export/Import CSV (reference: `export-product-price`, `update-product-price`).
