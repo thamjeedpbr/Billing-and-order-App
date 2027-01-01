@@ -14,7 +14,7 @@ import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, getSession, requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
 import { loyaltySettings, type RedeemRules } from "@/lib/loyalty-config";
-import { mayRedeem, pointsAllocated } from "./loyalty-pay";
+import { mayRedeem, pointsAllocated, pointsOnBill } from "./loyalty-pay";
 import { loyaltyBalance } from "./loyalty";
 import type { ActionResult } from "@/lib/validation/common";
 import { parseLinesForm, refreshPaid, storedPriceMode } from "./documents";
@@ -23,7 +23,7 @@ import type { Tx } from "./stock";
 import { publicShop, saleByPublicId } from "./public-docs";
 import { voidOrderTickets } from "./kitchen";
 import { openRegisterFor } from "./register";
-import { cancelSaleTx, paymentMethodsFor, saleSchema, saveSaleTx } from "./sale-post";
+import { cancelSaleTx, payBillPointsTx, paymentMethodsFor, saleSchema, saveSaleTx } from "./sale-post";
 import { notifyLocation } from "@/lib/live";
 import { customerBalanceSql, spendableWallet, spendWallet, walletBalance } from "./customer-balance";
 import { atLocalDate } from "@/lib/dates";
@@ -124,26 +124,37 @@ export const addSalePayment = action({
 export const addSalePayments = action({
   schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().min(1), lines: z.array(z.object({ amount: moneyAmount(undefined), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) })).default([]),
     /** from the customer's wallet (their advances) — set against this invoice first, no new money */
-    walletAmount: z.coerce.number().min(0).default(0) })
-    .refine((v) => v.lines.length > 0 || v.walletAmount > 0, { message: "Enter an amount", path: ["lines"] }), permission: "sale.add_payment",
-  run: async ({ id, paidAt, lines, walletAmount }, session) => {
+    walletAmount: z.coerce.number().min(0).default(0),
+    /** loyalty points the customer pays with, after the wallet (modules/loyalty.md §6c) */
+    points: z.coerce.number().min(0).default(0) })
+    .refine((v) => v.lines.length > 0 || v.walletAmount > 0 || v.points > 0, { message: "Enter an amount", path: ["lines"] }), permission: "sale.add_payment",
+  run: async ({ id, paidAt, lines, walletAmount, points }, session) => {
     const db = await getDb(); const bid = session.business!.id;
-    const fromWallet = await db.transaction(async (tx) => {
-      let used = new Decimal(0);
-      if (walletAmount > 0) {
+    const { fromWallet, fromPoints } = await db.transaction(async (tx) => {
+      let used = new Decimal(0), byPoints = new Decimal(0);
+      let contactId: number | null = null;
+      if (walletAmount > 0 || points > 0) {
         const [sale] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "final"))).for("update");
         if (!sale || !canSeeSale(session, sale)) throw new AppError("Invoice not found");
         const [c] = sale.contactId ? await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, sale.contactId)) : [];
-        if (!c || c.isDefault) throw new AppError("A walk-in bill has no wallet");
-        used = await spendWallet(tx, sale.contactId!, id, walletAmount);
+        if (!c || c.isDefault) throw new AppError(walletAmount > 0 ? "A walk-in bill has no wallet" : "Pick a customer to use points. A walk-in has none");
+        contactId = sale.contactId;
+      }
+      if (walletAmount > 0) {
+        used = await spendWallet(tx, contactId!, id, walletAmount);
         await refreshPaid(tx, id);
         await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "paid_from_wallet", changes: { amount: used.toFixed(2) } });
       }
+      if (points > 0) {
+        const p = await payBillPointsTx(tx, session, id, points, atLocalDate(paidAt, session.business!.timeZone));
+        byPoints = p.value;
+        await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "paid_with_points", changes: { points: p.points.toString(), amount: p.value.toFixed(2) } });
+      }
       for (const l of lines) await paySaleTx(tx, session, id, { ...l, paidAt });
-      return used;
+      return { fromWallet: used, fromPoints: byPoints };
     });
     revalidatePath(`/sales/${id}`); revalidatePath("/sales");
-    return { total: lines.reduce((a, l) => a.plus(l.amount), fromWallet).toFixed(2), wallet: fromWallet.toFixed(2) };
+    return { total: lines.reduce((a, l) => a.plus(l.amount), fromWallet.plus(fromPoints)).toFixed(2), wallet: fromWallet.toFixed(2), points: fromPoints.toFixed(2) };
   },
 });
 
@@ -182,6 +193,17 @@ export async function customerPoints(contactId: number): Promise<{ balance: stri
   const [c] = await db.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(and(eq(s.contacts.id, Number(contactId)), eq(s.contacts.businessId, session.business.id)));
   if (!c || c.isDefault) return null;
   return { balance: (await loyaltyBalance(db, session.business.id, Number(contactId))).toString(), rules: { pointValue: cfg.pointValue, minRedeem: cfg.minRedeem, redeemStep: cfg.redeemStep, maxSharePct: cfg.maxSharePct } };
+}
+
+/** The same for a bill already made: with its total, and the points money already on it. Null also for a rental's bill. */
+export async function billPoints(saleId: number): Promise<{ balance: string; rules: RedeemRules; billTotal: string; used: string } | null> {
+  const session = await getSession();
+  if (!session?.business || !mayRedeem(session) || !can(session, "sale.add_payment")) return null;
+  const db = await getDb();
+  const [d] = await db.select().from(s.documents).where(and(eq(s.documents.id, Number(saleId)), eq(s.documents.businessId, session.business.id), eq(s.documents.type, "sale"), eq(s.documents.status, "final")));
+  if (!d?.contactId || d.subType === "rental" || !canSeeSale(session, d)) return null;
+  const c = await customerPoints(d.contactId);
+  return c && { ...c, billTotal: d.grandTotal, used: (await pointsOnBill(db as unknown as Tx, session.business.id, d.id)).value.toFixed(2) };
 }
 
 // ---------- receipt on a network thermal printer (ESC/POS) ----------
@@ -301,6 +323,7 @@ export async function saleFormAction(
     })),
     payments,
     walletAmount: status === "final" ? Math.max(0, Number(fd.get("walletAmount") || 0)) : 0,
+    points: status === "final" ? Math.max(0, Number(fd.get("points") || 0)) : 0,
     // Van sales: set by the hidden fields a lane/trip prefill puts on the form (modules/lanes-field-sales.md).
     laneId: fd.get("laneId") ? Number(fd.get("laneId")) : null,
     tripId: fd.get("tripId") ? Number(fd.get("tripId")) : null,

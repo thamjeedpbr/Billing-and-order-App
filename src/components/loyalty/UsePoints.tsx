@@ -4,27 +4,31 @@ import Decimal from "decimal.js";
 import { Alert, Button } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { fmt } from "@/components/documents/money";
-import { customerPoints } from "@/lib/services/sales";
+import { billPoints, customerPoints } from "@/lib/services/sales";
 import { fmtPts, redeemLimit, type RedeemRules } from "@/lib/loyalty-config";
 
 /** What a payment window needs to offer the customer's points (modules/loyalty.md §6). */
 export type PointsOffer = { balance: string; rules: RedeemRules; /** the whole bill */ billTotal: string | number; /** points money already on it */ used?: string };
 
-/** Or only the bill: the window looks up the customer's points itself (the POS, where the customer is picked on the spot). */
-export type PointsAsk = { billTotal: string | number };
+/** Or what to look up: the picked customer's points for a new bill of this total, or those for a bill already made. */
+export type PointsAsk = { billTotal: string | number } | { billId: number };
 
 /** The offer a payment window shows: given ready-made, or looked up for its customer. Null until known, or not offered. */
 export function usePointsOffer(points: PointsOffer | PointsAsk | null | undefined, customer: { id?: number | null; isDefault?: boolean | null } | null | undefined): PointsOffer | null {
   const ready = points && "rules" in points ? points : null;
-  const id = points && !ready && customer?.id && !customer.isDefault ? Number(customer.id) : null;
-  const [found, setFound] = useState<{ id: number; balance: string; rules: RedeemRules } | null>(null);
+  const named = customer?.id && !customer.isDefault ? Number(customer.id) : null;
+  const billId = points && !ready && "billId" in points ? points.billId : null;
+  const id = billId ?? (points && !ready ? named : null), ofBill = billId != null;
+  const [found, setFound] = useState<{ id: number; ofBill: boolean; balance: string; rules: RedeemRules; billTotal?: string; used?: string } | null>(null);
   useEffect(() => {
     if (!id) return;
     let live = true;
-    customerPoints(id).then((v) => { if (live) setFound(v && { id, ...v }); }).catch(() => {});
+    (ofBill ? billPoints(id) : customerPoints(id)).then((v) => { if (live) setFound(v && { id, ofBill, ...v }); }).catch(() => {});
     return () => { live = false; };
-  }, [id]);
-  return ready ?? (points && found && found.id === id ? { balance: found.balance, rules: found.rules, billTotal: points.billTotal } : null);
+  }, [id, ofBill]);
+  if (ready || !points) return ready;
+  if (!found || found.id !== id || found.ofBill !== ofBill) return null;
+  return { balance: found.balance, rules: found.rules, billTotal: "billTotal" in points ? points.billTotal : found.billTotal ?? 0, used: found.used };
 }
 
 const num = (v: string) => { try { const d = new Decimal(v || 0); return d.isNaN() ? new Decimal(0) : d; } catch { return new Decimal(0); } };
@@ -35,6 +39,7 @@ export const pointsWorth = (o: PointsOffer, points: string) => num(points).mul(o
 export function pointsProblem(o: PointsOffer, points: string, due: Decimal.Value): string | null {
   const p = num(points), most = pointsMost(o, due);
   if (p.lte(0)) return "Enter the points to use";
+  if (most.lte(0)) return "No points can be used on this bill";
   if (p.gt(most)) return `At most ${fmtPts(most)} points can be used on this bill`;
   if (!p.mod(o.rules.redeemStep).isZero()) return `Use points in steps of ${fmtPts(o.rules.redeemStep)}`;
   return null;
@@ -43,7 +48,8 @@ export function pointsProblem(o: PointsOffer, points: string, due: Decimal.Value
 /** The "Use points" row: a tick and the number of points, with what they are worth. Nothing when no points can be used. */
 export function PointsRow({ offer, due, on, points, sym, onChange }: { offer: PointsOffer; /** what the points could pay */ due: string; on: boolean; points: string; sym: string; onChange: (on: boolean, points: string) => void }) {
   const most = pointsMost(offer, due);
-  if (most.lte(0)) return Number(offer.balance) > 0 && Number(offer.balance) < offer.rules.minRedeem
+  // still shown when ticked, so it can be taken off again (the wallet may have covered the bill since)
+  if (most.lte(0) && !on) return Number(offer.balance) > 0 && Number(offer.balance) < offer.rules.minRedeem
     ? <p className="mb-3 text-[12.5px] text-ink-soft">{fmtPts(offer.balance)} points. They can be used from {fmtPts(offer.rules.minRedeem)} points.</p> : null;
   const problem = on ? pointsProblem(offer, points, due) : null;
   return (

@@ -189,7 +189,7 @@ export function CollectPaymentModal({
   const totalCredit = laneCredit ? D(lane.amount) : Decimal.max(D(totalStr).minus(paidMoney), 0);
   const advance = allowAdvance ? Decimal.max(paidMoney.minus(D(totalStr)), 0) : new Decimal(0);
   // A bill must be covered (money or credit); a dues collection only needs some money.
-  const blocked = busy || ptsBad || (allowPartial ? paidMoney.plus(walletUse).lte(0.005) : totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit));
+  const blocked = busy || ptsBad || (allowPartial ? paidMoney.plus(walletUse).plus(ptsUse).lte(0.005) : totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit));
 
   const isCash = lane.paymentMethodId === cashId;
   const change = isCash && D(lane.tendered).gt(D(lane.amount)) ? D(lane.tendered).minus(D(lane.amount)) : new Decimal(0);

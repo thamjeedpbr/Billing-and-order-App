@@ -28,7 +28,7 @@ import { refundVoidedAdvancesTx } from "./advance-post";
 import { freezePrintChoice } from "./print-templates";
 import { queueAspTx } from "./asp";
 import { logEvent } from "@/lib/db/log";
-import { checkPointsTx, pointsPaymentIds, spendPointsTx } from "./loyalty-pay";
+import { checkPointsTx, pointsOnBill, pointsPaymentIds, spendPointsTx } from "./loyalty-pay";
 import { assertMyLocation, assertAccountsMine } from "@/lib/auth/locations";
 import { accountOpenTo, branchRule } from "@/lib/payments/branch-accounts";
 import { branchSetups } from "./branch-accounts";
@@ -770,6 +770,25 @@ export async function voidDocumentPayments(tx: Tx, documentId: number, session: 
   }
   // what really went back: only the voided payments — a shared / wallet / part-used one stays with the customer
   return allocs.filter((a) => sole.includes(a.paymentId)).reduce((x, a) => x.plus(a.amount), new Decimal(0)).toFixed(2);
+}
+
+/**
+ * Use the customer's points on what is still owed on a billed sale (modules/loyalty.md §6a, §6c). The caller checks who may.
+ * Not on a rental's bill: a rental gives its money back in its own way.
+ */
+export async function payBillPointsTx(tx: Tx, session: Session, saleId: number, points: number, at: Date) {
+  const bid = session.business!.id;
+  const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, saleId), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "final"))).for("update");
+  if (!d?.contactId) throw new AppError("Invoice not found");
+  if (d.subType === "rental") throw new AppError("Points can't be used on a rental's bill", "points");
+  const due = new Decimal(d.grandTotal).minus(d.paidTotal);
+  if (due.lte(0.004)) throw new AppError("Nothing is owed on this bill", "points", "CONFLICT");
+  await assertOpenPeriod(tx, bid, at, { id: d.locationId });
+  const p = await checkPointsTx(tx, session, { contactId: d.contactId, points, due, total: d.grandTotal, used: (await pointsOnBill(tx, bid, d.id)).value });
+  await spendPointsTx(tx, session, { documentId: d.id, contactId: d.contactId, locationId: d.locationId, points: p.points, value: p.value, at });
+  await refreshPaid(tx, d.id);
+  await syncDocumentCommissions(tx, session, d.id); // the part paid with points earns none
+  return { ...p, docNo: d.docNo, due: Decimal.max(due.minus(p.value), 0) };
 }
 
 /** Allocations of money only: points that paid a document are handled by putPointsBack. */
