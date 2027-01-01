@@ -150,6 +150,8 @@ export async function syncPush(token: string, changes: Change[], links?: LinkRow
     if (changes.some((c) => c.t === "documents")) void withBusiness(device.businessId, () => notifyScreens(device.businessId, ["orders"]));
     // an order accepted on the PC: its guest hears it now (docs/41 §8)
     void import("./push").then((m) => m.tellOrders(device.businessId)).catch((e) => console.error("push", e instanceof Error ? e.message : e));
+    // a repair job given out or ready on the PC: the technician's phone hears it (modules/repair.md §Phone alerts)
+    if (changes.some((c) => c.t === "repair_status_events")) void import("./push").then((m) => m.tellRepairs(device.businessId)).catch((e) => console.error("push", e instanceof Error ? e.message : e));
   }
   return { applied: r.applied, waiting: r.waiting, conflicts: r.conflicts, ...(links ? { links: true } : {}) };
 }

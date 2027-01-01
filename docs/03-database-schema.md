@@ -857,6 +857,7 @@ create index payments_contact_idx on payments (contact_id, paid_at desc);
 --   reason self|branch|master|adjust|share, to_location_id, to_account_id, confirmed_at, confirmed_by) — modules/payments.md §3a, §3e
 -- drizzle/0122: money_days(id, business_id, location_id, day, status open|closed|verified, opened_at/by, opening_expected, opening_counted, opening_note, opening_payment_id,
 --   closed_at/by, checks jsonb, denominations jsonb, note, closing_payment_id, verified_at/by); unique (business_id, location_id, day) — modules/payments.md §3f
+-- drizzle/0123: repair_pushes(id, business_id, event_id → repair_status_events, subscription_id → push_subscriptions, created_at; unique event + subscription), push_subscriptions.orders / .repairs. Website only. modules/repair.md §Phone alerts
 
 -- One payment can settle many documents; one document can be settled by many payments.
 create table payment_allocations (

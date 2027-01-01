@@ -862,6 +862,13 @@
       "when": 1798721392364,
       "tag": "0122_daily_money",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1798794160146,
+      "tag": "0123_odd_silk_fever",
+      "breakpoints": true
     }
   ]
 }

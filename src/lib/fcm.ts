@@ -70,7 +70,7 @@ async function post(k: FirebaseKey, message: object, only: boolean) {
 
 /** Sends one to a tablet, trying again once after a blip. Data only: the app itself makes the notification (OrderPush.kt). */
 export async function sendToApp(k: FirebaseKey, endpoint: string, m: PushMessage, ttl: number, wait = 1500): Promise<PushResult> {
-  const message = { token: endpoint.slice(PREFIX.length), data: { title: m.title, body: m.body, url: m.url, tag: m.tag }, android: { priority: "HIGH", ttl: `${ttl}s` } };
+  const message = { token: endpoint.slice(PREFIX.length), data: { title: m.title, body: m.body, url: m.url, tag: m.tag, ...(m.kind ? { kind: m.kind } : {}) }, android: { priority: "HIGH", ttl: `${ttl}s` } };
   for (let again = false; ; again = true) {
     try {
       const r = await post(k, message, false);

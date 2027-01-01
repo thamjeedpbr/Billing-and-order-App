@@ -21,6 +21,7 @@ import { taxWords } from "@/lib/tax-system";
 import { fmtTime } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
 import { WhatsappUnreadProvider } from "@/components/whatsapp/UnreadBadge";
+import { PushAddress } from "@/components/shell/PushAddress";
 import { OrderAlertsProvider, type AlertConfig } from "@/components/orders/OrderAlerts";
 import { OrderRulesProvider } from "@/components/orders/OrderRules";
 import { alertAfter, canAlert, orderAcceptOf, orderAlertsOf, outsideOrders, usesNewOrders } from "@/lib/order-alerts";
@@ -125,6 +126,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {hosts && <DesktopHosts business={bu?.uid ?? ""} name={s.business.name} hosts={hosts} />}
       {children}
       <NewVersionNotice />
+      {!s.impersonatedBy && !isDesktop() && <PushAddress />}
     </AppShell>
     </MessageTemplatesProvider>
     </CountryProvider>

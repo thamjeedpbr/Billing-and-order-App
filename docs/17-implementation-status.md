@@ -863,6 +863,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Simple POS: every kept bill has Remove, with a confirmation (`simple/SimpleKept.tsx`, one card for the window and ORDERS). Classic: "Discard" is now "Remove".
 - `deleteDraftAction` says when another till already billed or removed it. No migration, no new permission.
 
+## Phone alerts for repairs — 2027-01-01 — modules/repair.md §Phone alerts
+- Settings › Repair alerts on this device: a technician hears that a job was given to them; they and whoever took it in hear that it is ready. Migration **0123** (`repair_pushes`, two columns on `push_subscriptions`), no new permission.
+- The Android app's own channel for repair jobs comes with its next release. Not checked yet: a real phone.
+
 ## Statistics follow the filters; repair against Quikpair — 2027-01-01 — docs/44
 - Sales and Purchases: the tiles add up the bills shown once any filter is on. New payment tab *To collect* / *To pay* (`payment=owing`: not paid + part paid), which the tiles open.
 - Counts on Orders, Feedback, Used devices and Rentals follow their lists' filters; an account's balance is named by its date.

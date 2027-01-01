@@ -10,7 +10,7 @@ export type Subscription = z.infer<typeof subscriptionSchema>;
 export const guestPushSchema = z.object({ device: z.string().regex(/^[A-Za-z0-9-]{16,64}$/), sub: subscriptionSchema.nullable().optional(), offers: z.boolean().optional() });
 
 /** `tag`: a newer message about the same order replaces the older one. `offer`: this phone's key of an offer (lib/qr-menu/offers.ts). */
-export type PushMessage = { title: string; body: string; url: string; tag: string; image?: string; offer?: string };
+export type PushMessage = { title: string; body: string; url: string; tag: string; image?: string; offer?: string; /** the Android app keeps repair jobs apart from new orders */ kind?: "repair" };
 
 export type Told = "accepted" | "ready" | "cancelled" | "refunded";
 /**
