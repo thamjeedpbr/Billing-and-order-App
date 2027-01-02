@@ -325,6 +325,25 @@ run("an order changed from ORDERS", () => {
     expect(await saved()).toBe(null);
   }));
 
+  it("an order keeps the price it was taken on, also the normal one for a customer with a price group", { timeout: 40000 }, () => shop(async ({ tx, item, settings, order, cash }) => {
+    await settings({ button: "beside" });
+    const B = (h.session as Session).business!.id;
+    const [g] = await tx.execute<{ id: number }>(sql`insert into price_groups (business_id, name) values (${B}, ${`P-G${Math.random()}`}) returning id`), group = Number(g!.id);
+    const [c] = await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, display_name, mobile, price_group_id) values (${B}, 'customer', 'P-Whole', '9876500012', ${group}) returning id`), contactId = Number(c!.id);
+    const on = async (id: number) => (await tx.execute<{ g: number | null; saved: string | null }>(sql`select price_group_id::int as g, meta->>'groupSaving' as saved from documents where id = ${id}`))[0]!;
+    const group90 = ok<{ id: number }>(await order(item, { contactId, priceGroupId: group, lines: [{ variationId: item, quantity: 1, unitPrice: 90 }] })).id;
+    expect(await on(group90)).toEqual({ g: group, saved: "10.00" });
+    expect(ok<{ priceGroupId: number | null }>(await loadOrderForEdit({ id: group90 })).priceGroupId).toBe(group);
+    const normal = ok<{ id: number }>(await order(item, { contactId, priceGroupId: null })).id;
+    expect(ok<{ priceGroupId: number | null }>(await loadOrderForEdit({ id: normal })).priceGroupId).toBe(null);
+    // and so do their bills
+    for (const [id, g0, amount] of [[group90, group, 90], [normal, null, 100]] as const) {
+      const bill = ok<{ id: number }>(await invoiceFromOrder({ orderId: id, payments: [{ paymentMethodId: cash, amount }] }));
+      expect((await on(bill.id)).g).toBe(g0);
+    }
+    expect(await order(item, { priceGroupId: 999999999 })).toMatchObject({ ok: false });
+  }));
+
   it("the slips of a changed order say so", { timeout: 40000 }, () => shop(async ({ item, settings, order }) => {
     await settings({ button: "beside" });
     const { id } = ok<{ id: number }>(await order(item));

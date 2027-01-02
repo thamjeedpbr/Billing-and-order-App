@@ -127,10 +127,11 @@ export const createSalesOrder = action({
       // Settings › Accepting orders: an order from the counter may wait in New until someone accepts it. It keeps its token
       // and any money taken; only the kitchen waits.
       const held = input.status === 'confirmed' && orderAcceptOf(session.business!.settings as Record<string, unknown>).staff === "staff";
+      if (input.priceGroupId != null && !(await tx.select({ id: s.priceGroups.id }).from(s.priceGroups).where(and(eq(s.priceGroups.id, input.priceGroupId), eq(s.priceGroups.businessId, bid))))[0]) throw new AppError("Unknown price group", "priceGroupId");
       const d = await insertDocument(tx, session, {
         type: 'sales_order', status: held ? 'draft' : input.status, docType: 'sales_order',
         header: {
-          locationId: input.locationId, contactId, orderType: input.orderType,
+          locationId: input.locationId, contactId, priceGroupId: input.priceGroupId, orderType: input.orderType,
           docDate: at,
           promisedAt: resolvedPromisedAt,
           stationId: input.stationId, tableId: input.tableId, covers: input.covers,

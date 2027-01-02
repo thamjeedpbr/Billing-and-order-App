@@ -90,7 +90,7 @@ export const loadOrderForEdit = action({
       id: d.id, tokenNo: d.tokenNo, seen: stampOf(d, rows.map((r) => r.l)), paid: d.paidTotal,
       orderType: d.orderType as "dine_in" | "takeaway" | "delivery" | null, promisedAt: d.promisedAt?.toISOString() ?? null, stationId: d.stationId,
       customer: c && !c.c.isDefault ? { id: c.c.id, name: c.c.displayName, mobile: c.c.mobile, code: c.c.code, isDefault: false, priceGroupId: c.c.priceGroupId, customerGroupId: c.c.customerGroupId, creditLimit: c.c.creditLimit } : null,
-      priceGroupId: d.priceGroupId ?? c?.c.priceGroupId ?? c?.groupPriceGroupId ?? null,
+      groupPriceGroupId: c?.groupPriceGroupId ?? null, priceGroupId: d.priceGroupId, // none = the normal price
       discountType: d.discountType, discountValue: Number(d.discountValue),
       lines: rows.map(({ l, ...r }) => ({
         lineId: l.id, variationId: l.variationId, name: l.description || itemName(r.product, r.variation), sku: r.sku ?? "", unit: r.unit ?? "", quantity: Number(l.quantity),

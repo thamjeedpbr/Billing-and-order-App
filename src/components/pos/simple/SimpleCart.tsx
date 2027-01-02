@@ -5,6 +5,7 @@ import { useT } from "@/lib/i18n";
 import { lineMath } from "../types";
 import type { BillDiscount, Customer, Line } from "../types";
 import type { EditingOrder } from "../useCart";
+import type { PriceOption } from "../price-options";
 import { SimpleDiscountRow } from "./SimpleDiscount";
 import { PhoneText } from "@/components/phone/PhoneText";
 
@@ -54,7 +55,7 @@ export function SimpleCart({
   sym: string;
   customer: Customer | null;
   /** the customer has their own price group: their price or the normal one for this bill; null = nothing to choose */
-  priceChoice?: { special: boolean; onChange: (special: boolean) => void } | null;
+  priceChoice?: { options: PriceOption[]; value: number | null; onChange: (id: number | null) => void } | null;
   total: Decimal;
   /** the bill discount already taken off `total` */
   discount: BillDiscount;
@@ -115,14 +116,17 @@ export function SimpleCart({
         </span>
         <span className="text-[22px] text-ink-soft">›</span>
       </button>
-      {priceChoice && (
-        <div role="group" aria-label={t("Price")} className="flex shrink-0 gap-2 border-b border-line px-4 py-2">
-          {([true, false] as const).map((s) => (
-            <button key={String(s)} type="button" aria-pressed={priceChoice.special === s} onClick={() => priceChoice.onChange(s)}
-              className={`h-11 flex-1 rounded-lg border text-[15px] font-bold active:scale-[.98] ${priceChoice.special === s ? "border-brand bg-brand text-white" : "border-line bg-white text-ink"}`}>
-              {s ? t("Special price") : t("Normal price")}
-            </button>
-          ))}
+      {priceChoice && priceChoice.options.length > 1 && (
+        <div role="group" aria-label={t("Price")} className="flex shrink-0 gap-2 overflow-x-auto border-b border-line px-4 py-2">
+          {priceChoice.options.map((o) => {
+            const on = priceChoice.value === o.id;
+            return (
+              <button key={o.id ?? "normal"} type="button" aria-pressed={on} onClick={() => priceChoice.onChange(o.id)}
+                className={`h-11 min-w-fit flex-1 whitespace-nowrap rounded-lg border px-3 text-[15px] font-bold active:scale-[.98] ${on ? "border-brand bg-brand text-white" : "border-line bg-white text-ink"}`}>
+                {o.name ?? t("Normal price")}{o.own && <span aria-label={t("Special price")} title={t("Special price")}> ★</span>}
+              </button>
+            );
+          })}
         </div>
       )}
 
