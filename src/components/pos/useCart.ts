@@ -467,7 +467,7 @@ export function useCart({
       discountType: l.discountType ?? "", discountValue: l.discountValue, taxCategoryId: l.taxCategoryId, taxRate: l.taxRate, soldByWeight: l.soldByWeight,
       requiresProcessing: l.isKitchenItem, note: l.note,
     })));
-    setCustomer(o.customer ? { ...o.customer, due: "0", groupPriceGroupId: null, groupDiscount: null, points: null, pointsMin: null } : null);
+    setCustomer(o.customer ? { ...o.customer, due: "0", groupPriceGroupId: o.groupPriceGroupId, groupDiscount: null, points: null, pointsMin: null } : null);
     setMobilePane("cart");
   };
 
