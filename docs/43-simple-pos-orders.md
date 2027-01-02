@@ -45,7 +45,7 @@ To send an item to the kitchen: tick *Goes through a kitchen or preparation stat
 1. **Open the register.** The panel opens by itself. Press *Use the balance of Cash in hand*, or type what is in the drawer. Opening moves no money between accounts.
 2. **Take an order.** Tap the items and press **ORDER**. The order gets a token, and the order bill and kitchen slip print as set.
 3. **ORDERS** shows each one by colour: **orange** is being prepared, **red** is ready and not paid, **green** is ready and paid.
-4. Press **READY** when it is made (or the kitchen presses it on its screen). An item sold by weight shows **WEIGH** first.
+4. Press **READY** when it is made (or the kitchen presses it on its screen). An item sold by weight shows **WEIGH** first. Tap the item, type the real weight, and the price follows.
 5. Press **PAY** when the customer pays. PAY goes away once it is paid. A QR payment does not mark the order paid by itself: check the money, then press PAY.
 6. Press **COMPLETED** when the customer has it. It leaves the list.
 7. **SALES** lists the bills made, latest first. Tap one to **print again**, **change payment** (cash to bank, UPI to bank), **edit**, or **return / refund**. Each button shows only to someone with the permission.
@@ -93,6 +93,7 @@ Stored in `businesses.settings.pos.orders`, `settings.pos.require_register` and 
 | Ready, paid | green | COMPLETED |
 | Completed | leaves the list | — (found in SALES) |
 
+- **Simple POS, many orders** (2027-01-02): buttons with counts stay above the scrolling list: *All · Ready to pay · Paid, to give · Preparing* (and *Kept for later* when there are any). *Find token* opens the number keypad; it looks in every state.
 - An unpaid order can't be completed, unless it is billed on credit to a named customer (existing rule and permission).
 - READY at the counter closes the kitchen's part as it is; it needs the permission to mark orders ready. It is not offered while an item still has to be weighed.
 - **Edit** (2027-01-01): *✎ Edit* on a card (*Edit* in Orders on the Classic screen) puts an order that is not billed yet back into the cart: items, quantities, prices, discounts, notes, customer. *SAVE ORDER* keeps the same order and token; *Leave as it was* changes nothing. While it is open the cart can't be paid, kept or sent as another order. Service: `order-edit.ts` (`loadOrderForEdit`, `updateSalesOrder`), permission `sales_order.update`.
