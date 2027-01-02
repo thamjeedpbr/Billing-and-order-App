@@ -5,6 +5,7 @@ import { getProduct, productFormOptions } from "@/lib/services/products";
 import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/components/ui";
 import { ProductSalesPanel } from "@/components/products/ProductSalesPanel";
 import { ProductSerials } from "@/components/products/ProductSerials";
+import { SaleProfitCard } from "@/components/products/SaleProfitCard";
 import { ProductProductionPanel } from "@/components/products/ProductProductionPanel";
 import { num2, fmtDateTime } from "@/lib/format";
 import { getDb } from "@/lib/db/client";
@@ -35,13 +36,13 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
     order by v.id, l.name`) : [];
   const stockVar = p.stockFromVariationId ?? p.variations[0]?.id ?? null;
   const source = p.stockFromVariationId ? (await db.select({ name: s.products.name, productId: s.products.id }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).where(eq(s.variations.id, p.stockFromVariationId)))[0] ?? null : null;
-  const canEdit = can(session, "product.update"), canHistory = !!stockVar && can(session, "stock.history"), canLabel = can(session, "product.print_labels"), canAdjust = !!stockVar && p.manageStock && can(session, "stock.adjust.create");
+  const canEdit = can(session, "product.update"), canHistory = !!stockVar && can(session, "stock.history"), canLabel = can(session, "product.print_labels"), canRecipe = can(session, "manufacturing.recipe.view"), canAdjust = !!stockVar && p.manageStock && can(session, "stock.adjust.create");
   return (
     <div>
       <RecordHeader backHref="/products" title={p.name} code={p.sku ?? undefined} meta={<>{p.nameAr && <span dir="rtl" lang="ar">{p.nameAr} · </span>}{opts.units.find((u) => u.id === p.unitId)?.shortName ?? ""}{p.type === "variable" ? " · variable" : ""}</>}
         pills={<>{p.requiresProcessing && <Badge tone="amber">{p.processingType}</Badge>}{p.soldByWeight && <Badge tone="blue">by weight</Badge>}{p.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge>}</>}
-        actions={<>{canEdit && <Keyed k="E" label="edit"><LinkButton href={`/products/${p.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton></Keyed>}{canHistory && <Keyed k="H" label="stock history"><LinkButton variant="ghost" href={`/inventory/history?variation=${stockVar}`}>Stock history</LinkButton></Keyed>}{canLabel && <Keyed k="L" label="print a label"><LinkButton variant="ghost" href={`/products/labels?p=${p.id}`}>Print label</LinkButton></Keyed>}{canAdjust && <LinkButton variant="ghost" href={`/inventory/adjustments/new?variation=${stockVar}`}>Adjust stock</LinkButton>}</>} />
-      <KeyLine keys={[canEdit && ["E", "edit"], canHistory && ["H", "stock history"], canLabel && ["L", "label"], ["Esc", "back to the list"]]} />
+        actions={<>{canEdit && <Keyed k="E" label="edit"><LinkButton href={`/products/${p.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton></Keyed>}{canHistory && <Keyed k="H" label="stock history"><LinkButton variant="ghost" href={`/inventory/history?variation=${stockVar}`}>Stock history</LinkButton></Keyed>}{canLabel && <Keyed k="L" label="print a label"><LinkButton variant="ghost" href={`/products/labels?p=${p.id}`}>Print label</LinkButton></Keyed>}{canAdjust && <LinkButton variant="ghost" href={`/inventory/adjustments/new?variation=${stockVar}`}>Adjust stock</LinkButton>}{canRecipe && <Keyed k="R" label="recipe"><LinkButton variant="ghost" href={`/products/${p.id}/recipe`}>Recipe</LinkButton></Keyed>}</>} />
+      <KeyLine keys={[canEdit && ["E", "edit"], canHistory && ["H", "stock history"], canLabel && ["L", "label"], canRecipe && ["R", "recipe"], ["Esc", "back to the list"]]} />
       <div className="grid gap-3 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <h2 className="mb-3 font-bold">Variations & prices</h2>
@@ -71,6 +72,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
           )}
           {levels.some((l) => Number(l.qty) < 0) && <p className="mt-2 text-[11.5px] text-accent-2">Negative on-hand: sold more than was received (overselling is allowed in POS settings). Receive a purchase or an adjustment to correct it.</p>}
         </Card>
+        <SaleProfitCard session={session} productId={p.id} sym={sym} />
         {p.enableSerialNumbers && <ProductSerials session={session} productId={p.id} variations={p.variations} />}
         {can(session, "report.sales_items") && <ProductSalesPanel productId={p.id} sym={sym} unit={unit} />}
         {can(session, "manufacturing.production.view_all") && <ProductProductionPanel session={session} productId={p.id} sym={sym} />}

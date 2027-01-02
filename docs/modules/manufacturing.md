@@ -55,7 +55,19 @@ If actual oil yield was 58 L with 1 L wasted: good 57 L → ₹153.60 / L (share
 ```
 Ingredient waste %: the qty consumed from stock = recipe qty × (1 + waste%/100) (reference stores `mfg_waste_percent` on the sell line; consumption uses entered qty — we make it explicit: show "net" and "gross incl. waste" columns).
 
+## How to prepare (2027-01-02)
+- A recipe's `instructions` are optional free text, up to 5,000 letters: *How to prepare* on the recipe, and on the product's Recipe page (`saveRecipeInstructions`, permission `manufacturing.recipe.update`).
+- They print under the item on the kitchen slip when **both** say so: Settings › POS settings › *Print the preparation instructions* (`pos.orders.kotInstructions`, off until switched on) and the recipe's own *Print on the kitchen slip* (`recipes.print_instructions`, on by default). Kitchen printer and counter slip alike; never on a cancel slip.
+- An item made by several recipes uses its default one, then the one it is the main product of, then the oldest (`services/recipe-instructions.ts`).
+
+## Profit of a recipe (`services/recipe-profit.ts`)
+- **Estimate, at today's costs:** a material costs the average of its stock now, else the last stock that came in, else its purchase price; a cut item costs factor × the product it takes stock from. Materials with waste + production cost = the batch, split over the outputs by cost share. Profit = selling price without tax − that.
+- **One sale** (product page and Recipe page): price without tax − the cost of the stock it takes. Nothing of a made product in stock: the recipe's cost. No cost known is said, never shown as 100 % profit.
+- **What was really earned:** FIFO cost of each batch (Production panel, *Production profit*, *Profit by item*). Products that take their stock from a made product count at what they were really sold for: price ÷ the stock one of them takes (`lineStockUnits` in `lib/reports/sql.ts`), after the bill's discount.
+- A made product sold before any batch is recorded leaves at no cost (or its last batch's) until a batch comes in. Selling does not use up the ingredients by itself; the Recipe page says how many were sold unmade.
+
 ## Screens
+- **Product › Recipe** (`/products/<id>/recipe`): cost, profit, what goes in, what comes out, How to prepare; the recipe is edited or added there and comes back to the product.
 - **/manufacturing/recipes** — table: Recipe name · Outputs (primary + by-products) · Ingredients count · Ingredients cost · Production cost · Batch cost · Unit cost per output · Margin % · Default flag. Filters: by output product, by ingredient. Actions: View, Edit, Duplicate (fast way to create the 500 kg variant of a 100 kg recipe), Set as default, Delete, "Update product cost price from recipe" (bulk; reference `update-product-prices`).
 - **Product page → Recipes tab**: "Produced by" (recipes where it is an output) and "Used in" (recipes where it is an ingredient).
 - **/manufacturing/recipes/new** — recipe name · **Outputs table** (variation, batch qty, unit, cost share %, primary tick; "+ add by-product"; shares must sum to 100 or choose by-sale-value/primary-only) · Ingredient lines grid (product search restricted to stock-managed items; qty; unit; waste %; current stock at location; unit cost; line cost; drag to reorder; group header rows with name + description) · Production cost (type + value) · Waste % on output · Instructions (rich text) · Live totals panel: ingredients cost, production cost, batch cost, unit cost, vs current selling price → margin.

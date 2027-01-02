@@ -25,7 +25,7 @@ const DID: Record<string, string> = {
   "leave.book": "Booked leave", "leave.decide": "Decided a leave request", "leave.ask": "Asked for leave", "leave.take_back": "Took back a leave request", "reminders.add": "Added an HR reminder",
   "prices.update": "Changed many prices", "sales.price_credit": "Took money off a bill", "sales.debit_note": "Charged more on a bill", "wallet.withdraw": "Gave wallet money back", "journals.create": "Posted a journal",
   "stock.opening": "Entered opening stock", "serials.add": "Added serial numbers", "scales.send": "Sent prices to the scales", "sales_orders.deliver": "Handed over an order", "kitchen.mark_served": "Marked an order as served",
-  "productions.create": "Made a production batch", "trips.start": "Started a round", "trips.mark_stop": "Marked a stop on a round", "trips.end": "Ended a round",
+  "productions.create": "Made a production batch", "recipes.create": "Wrote a recipe", "recipes.update": "Changed a recipe", "trips.start": "Started a round", "trips.mark_stop": "Marked a stop on a round", "trips.end": "Ended a round",
   "loyalty.adjust": "Changed loyalty points", "feedback.follow_up": "Noted a feedback call back",
   "repairs.change_line": "Changed a line on a repair job", "repairs.set_discount": "Set a repair discount", "repairs.request_part": "Asked for a repair part", "repairs.set_part_status": "Moved a requested part on",
   "repairs.start_timer": "Started a repair timer", "repairs.stop_timer": "Stopped a repair timer", "repairs.batch_status": "Moved a batch of repair jobs on", "repairs.batch_deliver": "Delivered a batch of repair jobs",

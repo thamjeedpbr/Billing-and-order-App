@@ -11,6 +11,7 @@ import { counterPrinters } from "@/lib/services/counter-print";
 import { pageSession } from "@/lib/auth/page-session";
 import { getDb } from "@/lib/db/client";
 import { getSalesOrder } from "@/lib/services/sales-orders";
+import { kitchenInstructions } from "@/lib/services/recipe-instructions";
 import { resolvePrint } from "@/lib/services/print-templates";
 import { buildPrintDoc, isPrintSlug, needsSalePrint } from "@/lib/print/build/document";
 import type { Paper } from "@/lib/print/doc";
@@ -53,7 +54,7 @@ export default async function PrintDocPage({ params, searchParams }: { params: P
     const link = named && cfg.qr && taxWords(b).country === "IN"
       ? upiLink({ upiId: await publicUpi(b.id, order.locationId), name: b.name, amount: Number(order.grandTotal) - Number(order.paidTotal), note: `Token ${order.tokenNo ?? order.id} ${order.docNo ?? ""}`.trim() }) : null;
     return <T80Token order={order} businessName={b.name} timeZone={b.timeZone} darkness={businessDarkness(b.settings)} autoClose={autoClose}
-      heading={named ? cfg.heading : null} qr={link ? await QRCode.toDataURL(link, { margin: 0, errorCorrectionLevel: "M", width: 360 }) : null} slips={slips} changed={sp.changed === "all" || sp.changed === "bill"} kotItems={cfg.kotItems} />;
+      heading={named ? cfg.heading : null} qr={link ? await QRCode.toDataURL(link, { margin: 0, errorCorrectionLevel: "M", width: 360 }) : null} slips={slips} changed={sp.changed === "all" || sp.changed === "bill"} kotItems={cfg.kotItems} prepare={slips.kot ? await kitchenInstructions(await getDb(), b, order.lines.map((l) => l.variationId)) : undefined} />;
   }
   const paper: Paper = forced ?? (doc.kind === "pos_bill" ? "thermal" : "a4");
   const r = await resolvePrint(await getDb(), b, {

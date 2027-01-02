@@ -19,6 +19,8 @@ export const recipes = pgTable("recipes", {
   ingredientsCost: numeric("ingredients_cost", money).notNull().default("0"),
   batchCost: numeric("batch_cost", money).notNull().default("0"),
   instructions: text("instructions"),
+  /** the instructions print under the item on the kitchen's slip, when Settings › POS settings has that on */
+  printInstructions: boolean("print_instructions").notNull().default(true),
   isActive: boolean("is_active").notNull().default(true),
   createdBy: fk("created_by").references(() => users.id),
   ...timestamps,

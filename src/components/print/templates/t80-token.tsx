@@ -15,13 +15,13 @@ type Order = NonNullable<Awaited<ReturnType<typeof getSalesOrder>>>;
 type Props = { order: Order; businessName: string; timeZone: string; darkness?: Darkness; autoClose?: boolean;
   /** "Order bill", "Estimate"…; null = the shop doesn't use order bills: the token slip as it was */ heading?: string | null;
   /** UPI code for the amount due, as a picture */ qr?: string | null;
-  slips?: { bill: boolean; kot: boolean }; kotItems?: "kitchen" | "all";
+  slips?: { bill: boolean; kot: boolean }; kotItems?: "kitchen" | "all"; /** variation → how to prepare it, on the kitchen's slip (services/recipe-instructions.ts) */ prepare?: ReadonlyMap<number, string>;
   /** the order was changed after it was taken: this slip replaces the earlier one */ changed?: boolean };
 
 const nameOf = (l: Order["lines"][number]) => `${l.productName}${l.variationName !== "DEFAULT" ? ` - ${l.variationName}` : ""}`;
 const qtyOf = (l: Order["lines"][number]) => `${Number(l.quantity)}${l.unit ? ` ${l.unit}` : ""}`;
 
-export function T80Token({ order, businessName, timeZone, darkness = "dark", autoClose = false, heading = null, qr = null, slips = { bill: true, kot: false }, kotItems = "kitchen", changed = false }: Props) {
+export function T80Token({ order, businessName, timeZone, darkness = "dark", autoClose = false, heading = null, qr = null, slips = { bill: true, kot: false }, kotItems = "kitchen", prepare, changed = false }: Props) {
   const due = Number(order.grandTotal) - Number(order.paidTotal);
   const lines = order.lines.filter((l) => Number(l.quantity) > 0);
   // a discount on the whole order: what the items came to, what came off, and anything else between that and the total
@@ -96,7 +96,7 @@ export function T80Token({ order, businessName, timeZone, darkness = "dark", aut
             {kot.map((l) => (
               <tr key={l.id} style={{ fontSize: 16 }}>
                 <td className="b" style={{ whiteSpace: "nowrap", paddingRight: 8, verticalAlign: "top" }}>{qtyOf(l)}</td>
-                <td style={{ width: "80%" }}>{nameOf(l)}{l.kitchenNote && <div className="b" style={{ fontSize: 13 }}>{l.kitchenNote}</div>}</td>
+                <td style={{ width: "80%" }}>{nameOf(l)}{l.kitchenNote && <div className="b" style={{ fontSize: 13 }}>{l.kitchenNote}</div>}{prepare?.get(l.variationId) && <div style={{ fontSize: 12, whiteSpace: "pre-line", paddingBottom: 4 }}><span className="b">How to prepare:</span> {prepare.get(l.variationId)}</div>}</td>
               </tr>
             ))}
           </tbody></table>

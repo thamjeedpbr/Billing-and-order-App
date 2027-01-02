@@ -908,3 +908,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Customer links, QR codes, WhatsApp messages and the password reset email use the company's own address once it works.
 - Server: `billing-domains.timer` sets up nginx and certificates, and adds `*.quikpair.com` with a Cloudflare token. **Not installed on the live server yet.**
 - Migration 0124 (`business_addresses`, control only). No new permission. Tests: `tests/business-addresses.test.ts`.
+
+## Recipe instructions, product Recipe page, profit per item — 2027-01-02 — docs/modules/manufacturing.md
+- *How to prepare* on each recipe (optional), printed on the kitchen slip: shop switch in POS settings (off by default) and a switch per recipe (on by default).
+- Product › *Recipe*: cost, profit and margin of one and of a batch, for every product that comes out; edit the recipe there. *Profit on one sale* on the product page.
+- Reports corrected for products that take their stock from another product: Production profit, the product's Production panel, Items report, Production report and investment deals counted their sales at price × factor. Profit & loss and Profit by item were right.
+- Recipe margin now uses the price without tax. AI connector: recipes and profit (docs/26).
+- Migration 0125 (`recipes.print_instructions`). No new permission. Tests: `tests/recipe-profit.test.ts`, `tests/mcp-review.test.ts`.

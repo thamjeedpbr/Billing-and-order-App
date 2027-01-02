@@ -6,6 +6,7 @@ import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { assertServerSession, type Session } from "@/lib/auth/session";
 import { logEvent } from "@/lib/db/log";
+import { saleNetPerStockUnit } from "@/lib/reports/sql";
 import { walletBalance } from "./customer-balance";
 import { refreshPaid } from "./documents";
 import { nextNumber } from "./numbering";
@@ -254,9 +255,7 @@ export async function investorDeals(db: Tx, session: Session, investorId: number
 export type DealStakeMoney = { investorId: number; amount: string; sharePct: string; stake: string; profit: string };
 export type DealMoney = { unitsIn: string; unitsLeft: string; unitsSold: string; cost: string; sales: string; profit: string; owner: string; stakes: DealStakeMoney[]; allSold: boolean };
 
-export const SALE_NET = sql`(dl.unit_price_exc / nullif(dl.unit_multiplier, 0)) * (1 - coalesce(
-  (d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(x.quantity * x.unit_tax) from document_lines x where x.document_id = d.id), 0) - d.tax_amount, 0) else 0 end)
-  / nullif((select sum(x.quantity * x.unit_price_exc) from document_lines x where x.document_id = d.id), 0), 0))`;
+export const SALE_NET = saleNetPerStockUnit("dl", "d");
 
 async function stockOfPurchase(db: Tx, bid: number, purchaseId: number) {
   const [r] = await db.execute<{ units_in: string; units_left: string; units_sold: string; cost: string; sales: string }>(sql`

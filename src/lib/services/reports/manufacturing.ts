@@ -65,7 +65,9 @@ async function production(session: Session, f: ReportFilters): Promise<ReportRes
             and ${window(f, "m.moved_at")} and ${locScope(session, f, "m.location_id")}) as sold_qty,
         (select coalesce(sum(case when sd.type = 'sale_return' then -sl.line_total else sl.line_total end), 0)
           from document_lines sl join documents sd on sd.id = sl.document_id
-          where sd.business_id = ${bid} and sd.type in ('sale', 'sale_return') and sd.status = 'final' and sl.product_id = p.id
+          where sd.business_id = ${bid} and sd.type in ('sale', 'sale_return') and sd.status = 'final'
+            -- its own lines, and those of items that take their stock from it (as sold_qty counts them)
+            and (sl.product_id = p.id or exists (select 1 from stock_movements m where m.document_line_id = sl.id and m.product_id = p.id and m.type in ('sale', 'sale_return')))
             and ${window(f, "sd.doc_date")} and ${locScope(session, f, "sd.location_id")}) as sold_value,
         (select coalesce(sum(st.qty_on_hand), 0) from stock_levels st where st.product_id = p.id and ${locScope(session, f, "st.location_id")}) as remaining`
       : sql`null::numeric as sold_qty, null::numeric as sold_value, null::numeric as remaining`}

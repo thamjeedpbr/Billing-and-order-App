@@ -298,6 +298,26 @@ run("AI connector review forms over /mcp", () => {
     expect(ok.v, JSON.stringify(ok.v)).toMatchObject({ done: true });
   });
 
+  it("writes a recipe, changes only its instructions, and reads what it earns", async () => {
+    const made = async (name: string, sell: number, buy: number) => Number(String((await act("products.create", { name, unitId, manageStock: true, isActive: true, variations: [{ sellPriceInc: sell, purchasePriceExc: buy }] })).v.ref).split(":")[1]);
+    const batter = await made("Batter", 0, 10), dosa = await made("Dosa", 60, 0);
+    const v = async (p: number) => Number((await sql`select id from variations where product_id = ${p}`)[0]!.id);
+    const r = await review("recipes_create", { name: "Plain dosa", outputs: [{ variationId: await v(dosa), quantity: 2 }], ingredients: [{ variationId: await v(batter), quantity: 3 }], instructions: "Thin, no oil" });
+    expect(r.isError, r.text).toBe(false);
+    expect(JSON.stringify(r.form.nodes)).toContain("How to prepare");
+    const saved = await save(r.form);
+    expect(saved.v, JSON.stringify(saved.v)).toMatchObject({ done: true, name: "Plain dosa" });
+    const change = await act("recipes.update", { recipeId: saved.v.id, instructions: "Thin, little oil", printInstructions: false });
+    expect(change.v, JSON.stringify(change.v)).toMatchObject({ done: true });
+    const one = (await tool("recipes_list", { recipe_id: saved.v.id })).v;
+    expect(one).toMatchObject({ name: "Plain dosa", instructions: "Thin, little oil", printInstructions: false, outputs: [{ variationId: await v(dosa) }], ingredients: [{ variationId: await v(batter) }] });
+    expect((await tool("recipes_list", { product_id: dosa })).v).toMatchObject({ kitchen_slip_instructions: false, rows: [{ name: "Plain dosa" }] });
+    const p = (await tool("products_profit", { product_id: dosa })).v;
+    expect(p.one_sale[0]).toMatchObject({ cost: "15", from: "recipe" });
+    expect(p.recipes[0].batch.cost).toBe("30");
+    expect((await act("recipes.create", { name: "x" }, { confirmed: true }, clerk)).isError).toBe(true);
+  });
+
   it("answers how-to questions with the app's steps and what this person may do", async () => {
     const mine = (await tool("how_to", { question: "how do I add a repair job" })).v.guides[0];
     expect(mine).toMatchObject({ title: "Add a repair job", url: expect.stringContaining("/repairs/new"), can_do_it_here: expect.stringContaining("repairs_create") });

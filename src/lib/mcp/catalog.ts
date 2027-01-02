@@ -27,6 +27,9 @@ import { BILL_TABS, billRowView, listZatcaBills, zatcaAlerts, zatcaBillDetail, z
 import { zatcaDeadline, zatcaQueueHealth } from "@/lib/services/zatca-watch";
 import { listPriceRows, priceGroupsOf } from "@/lib/services/price-update";
 import { getRecipe, listRecipes } from "@/lib/services/manufacturing";
+import { getProduct } from "@/lib/services/products";
+import { productRecipes, saleProfit } from "@/lib/services/recipe-profit";
+import { posOrdersOf } from "@/lib/pos-orders";
 import { openPartRequests } from "@/lib/services/repair-extras";
 import { listLanes } from "@/lib/services/lanes";
 import { getTrip } from "@/lib/services/trips";
@@ -257,11 +260,22 @@ export const CATALOG: CatalogEntry[] = [
   }),
   entry({
     name: "recipes.list", kind: "read", module: "manufacturing", permission: ["manufacturing.recipe.view"],
-    description: "Recipes (what goes into a batch and what comes out). Give recipe_id for one recipe's ingredients and outputs.",
-    input: z.object({ search, recipe_id: id.optional() }),
+    description: "Recipes (what goes into a batch, what comes out, and how to prepare it). product_id = the recipes that make one product. Give recipe_id for one recipe's ingredients, outputs and preparation instructions. kitchen_slip_instructions says whether the shop's kitchen slips (KOT) print them at all.",
+    input: z.object({ search, product_id: id.optional(), recipe_id: id.optional() }),
     run: async (s, q) => {
-      if (!q.recipe_id) return { rows: await listRecipes(s, { search: q.search }) };
+      if (!q.recipe_id) return { kitchen_slip_instructions: posOrdersOf(s.business!.settings as Record<string, unknown>).kotInstructions, rows: await listRecipes(s, { search: q.search, productId: q.product_id }) };
       return (await getRecipe(q.recipe_id, s)) ?? { error: "No such recipe." };
+    },
+  }),
+  entry({
+    name: "products.profit", kind: "read", permission: ["product.view_purchase_price", "manufacturing.recipe.view"],
+    description: "What one sale of a product earns at today's price and cost (before tax and discounts): its cost, profit and margin, for each size; the same for the products that take their stock from it, and for a product that takes its stock from another one. For a made product also each recipe: cost of a batch, and cost, profit and margin of every product that comes out of it. What was really sold and earned: the sales-profit and production-profit reports.",
+    input: z.object({ product_id: id }),
+    run: async (s, q) => {
+      if (!can(s, "product.view") || !(await getProduct(s, q.product_id))) return { error: "No such product that you can see." };
+      const recipes = await productRecipes(s, q.product_id), one = await saleProfit(s, q.product_id);
+      if (!one && !recipes.length) return { error: "Your role can't see costs and profit (product.view_purchase_price and report.profit_loss)." };
+      return { one_sale: one?.own ?? null, take_their_stock_from_it: one?.others ?? null, recipes };
     },
   }),
   entry({

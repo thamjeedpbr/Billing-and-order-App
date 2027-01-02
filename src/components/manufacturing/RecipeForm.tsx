@@ -10,7 +10,7 @@ import { fmt } from "@/components/documents/money";
 import { num2, qty } from "@/lib/format";
 
 type Recipe = NonNullable<Awaited<ReturnType<typeof getRecipe>>>;
-type Out = { key: string; productId: number; variationId: number; name: string; unit: string; quantity: string; share: string; isPrimary: boolean; isDefault: boolean; sellPriceInc: number };
+type Out = { key: string; productId: number; variationId: number; name: string; unit: string; quantity: string; share: string; isPrimary: boolean; isDefault: boolean; sellPriceInc: number; /** without tax: what a margin is worked from */ sellPriceExc: number };
 type Ing = { key: string; productId: number; variationId: number; name: string; unit: string; quantity: string; waste: string; groupKey: string; cost: number };
 type Grp = { key: string; name: string; description: string };
 
@@ -18,24 +18,27 @@ const k = () => Math.random().toString(36).slice(2);
 const label = (name: string, variation: string) => name + (variation && variation !== "DEFAULT" ? ` - ${variation}` : "");
 
 /** Recipe / BOM editor (docs/modules/manufacturing.md § Screens). `initial` = edit; `duplicate` = "Save as copy". */
-export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true }: { initial?: Recipe | null; duplicate?: boolean; sym: string; canSeeCost: boolean; /** recipe.update (edit) / recipe.create (new): without it the recipe is shown, not saved */ canSave?: boolean }) {
+export type SeedOutput = { productId: number; variationId: number; name: string; unit: string; sellPriceInc: string; sellPriceExc: string };
+
+export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true, seed, backHref = "/manufacturing/recipes", kitchenPrint = false }: { initial?: Recipe | null; duplicate?: boolean; /** a new recipe opened from a product: what it makes, already filled in */ seed?: SeedOutput | null; /** where Cancel and Save go */ backHref?: string; /** is "Print the preparation instructions" on in Settings › POS settings? */ kitchenPrint?: boolean; sym: string; canSeeCost: boolean; /** recipe.update (edit) / recipe.create (new): without it the recipe is shown, not saved */ canSave?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [err, setErr] = useState<{ message: string; fieldErrors?: Record<string, string[]> } | null>(null);
   const editingId = initial && !duplicate ? initial.id : null;
 
-  const [name, setName] = useState(initial ? (duplicate ? `${initial.name} (copy)` : initial.name) : "");
+  const [name, setName] = useState(initial ? (duplicate ? `${initial.name} (copy)` : initial.name) : seed?.name ?? "");
   const [alloc, setAlloc] = useState<"manual_percent" | "by_sale_value" | "primary_only">((initial?.costAllocation as "manual_percent") ?? "manual_percent");
   const [pcType, setPcType] = useState<"fixed" | "percentage" | "per_unit">((initial?.productionCostType as "fixed") ?? "fixed");
   const [pc, setPc] = useState(initial ? String(Number(initial.productionCost)) : "0");
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
+  const [print, setPrint] = useState(initial?.printInstructions ?? true);
   const [active, setActive] = useState(initial?.isActive ?? true);
 
   const [groups, setGroups] = useState<Grp[]>(() => (initial?.groups ?? []).map((g) => ({ key: String(g.id), name: g.name, description: g.description ?? "" })));
-  const [outs, setOuts] = useState<Out[]>(() => (initial?.outputs ?? []).map((o) => ({ key: k(), productId: o.productId, variationId: o.variationId, name: label(o.productName, o.variationName), unit: o.unit ?? "", quantity: String(Number(o.quantity)), share: String(Number(o.costSharePercent)), isPrimary: o.isPrimary, isDefault: duplicate ? false : o.isDefaultForVariation, sellPriceInc: Number(o.sellPriceInc ?? 0) })));
-  const [ings, setIngs] = useState<Ing[]>(() => (initial?.ingredients ?? []).map((i) => ({ key: k(), productId: i.productId, variationId: i.variationId, name: label(i.productName, i.variationName), unit: i.unit ?? "", quantity: String(Number(i.quantity)), waste: String(Number(i.wastePercent)), groupKey: i.groupId ? String(i.groupId) : "", cost: Number(i.purchasePriceExc ?? 0) })));
+  const [outs, setOuts] = useState<Out[]>(() => seed && !initial ? [{ key: "seed", productId: seed.productId, variationId: seed.variationId, name: seed.name, unit: seed.unit, quantity: "1", share: "100", isPrimary: true, isDefault: true, sellPriceInc: Number(seed.sellPriceInc), sellPriceExc: Number(seed.sellPriceExc) }] : (initial?.outputs ?? []).map((o) => ({ key: k(), productId: o.productId, variationId: o.variationId, name: label(o.productName, o.variationName), unit: o.unit ?? "", quantity: String(Number(o.quantity)), share: String(Number(o.costSharePercent)), isPrimary: o.isPrimary, isDefault: duplicate ? false : o.isDefaultForVariation, sellPriceInc: Number(o.sellPriceInc ?? 0), sellPriceExc: Number(o.sellPriceExc ?? 0) })));
+  const [ings, setIngs] = useState<Ing[]>(() => (initial?.ingredients ?? []).map((i) => ({ key: k(), productId: i.productId, variationId: i.variationId, name: label(i.productName, i.variationName), unit: i.unit ?? "", quantity: String(Number(i.quantity)), waste: String(Number(i.wastePercent)), groupKey: i.groupId ? String(i.groupId) : "", cost: Number(i.stockFromRate ?? i.purchasePriceExc ?? 0) })));
 
-  const addOut = (v: PickedVariation) => { if (!v.manageStock) return toast(`"${v.name}" has no stock of its own (not tracked, or cut to order from a raw product) — it cannot be produced into stock`, "error"); return setOuts((l) => [...l, { key: k(), productId: v.productId, variationId: v.variationId, name: label(v.name, v.variation), unit: v.unit ?? "", quantity: "1", share: l.length ? "0" : "100", isPrimary: l.length === 0, isDefault: false, sellPriceInc: Number(v.sellPriceInc ?? 0) }]); };
+  const addOut = (v: PickedVariation) => { if (!v.manageStock) return toast(`"${v.name}" has no stock of its own (not tracked, or cut to order from a raw product) — it cannot be produced into stock`, "error"); return setOuts((l) => [...l, { key: k(), productId: v.productId, variationId: v.variationId, name: label(v.name, v.variation), unit: v.unit ?? "", quantity: "1", share: l.length ? "0" : "100", isPrimary: l.length === 0, isDefault: false, sellPriceInc: Number(v.sellPriceInc ?? 0), sellPriceExc: Number(v.sellPriceExc ?? 0) }]); };
   // A cut-to-order ingredient has no stock of its own but still consumes its raw product — the service resolves the move.
   const addIng = (v: PickedVariation) => { if (!v.manageStock && !v.stockFromVariationId) return toast(`${v.name} does not track stock`, "error"); setIngs((l) => [...l, { key: k(), productId: v.productId, variationId: v.variationId, name: label(v.name, v.variation), unit: v.unit ?? "", quantity: "1", waste: "0", groupKey: "", cost: Number(v.stockFromRate ?? v.purchasePriceExc ?? 0) }]); };
   const setO = (key: string, p: Partial<Out>) => setOuts((l) => l.map((o) => (o.key === key ? { ...o, ...p } : o)));
@@ -49,19 +52,19 @@ export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true
     const batch = ingCost + prod;
     const saleTotal = outs.reduce((a, o) => a + o.sellPriceInc * Number(o.quantity || 0), 0);
     const shares = outs.map((o) => alloc === "manual_percent" ? Number(o.share || 0) : alloc === "primary_only" ? (o.isPrimary ? 100 : 0) : saleTotal > 0 ? (o.sellPriceInc * Number(o.quantity || 0) * 100) / saleTotal : o.isPrimary ? 100 : 0);
-    const perOut = outs.map((o, i) => { const cost = (batch * shares[i]!) / 100; const q = Number(o.quantity || 0); const unit = q > 0 ? cost / q : 0; return { share: shares[i]!, cost, unit, margin: o.sellPriceInc > 0 ? ((o.sellPriceInc - unit) / o.sellPriceInc) * 100 : null }; });
+    const perOut = outs.map((o, i) => { const cost = (batch * shares[i]!) / 100; const q = Number(o.quantity || 0); const unit = q > 0 ? cost / q : 0; return { share: shares[i]!, cost, unit, margin: o.sellPriceExc > 0 ? ((o.sellPriceExc - unit) / o.sellPriceExc) * 100 : null }; });
     return { ingCost, prod, batch, perOut, shareSum: shares.reduce((a, b) => a + b, 0) };
   }, [ings, outs, pc, pcType, alloc]);
 
   const submit = () => start(async () => {
     setErr(null);
     const r = await saveRecipe({
-      id: editingId, name, costAllocation: alloc, productionCostType: pcType, productionCost: pc, instructions: instructions || null, isActive: active,
+      id: editingId, name, costAllocation: alloc, productionCostType: pcType, productionCost: pc, instructions: instructions || null, printInstructions: print, isActive: active,
       outputs: outs.map((o) => ({ productId: o.productId, variationId: o.variationId, quantity: o.quantity, costSharePercent: o.share, isPrimary: o.isPrimary, isDefaultForVariation: o.isDefault })),
       ingredientGroups: groups.map((g, i) => ({ id: i + 1, name: g.name, description: g.description || null })),
       ingredients: ings.map((i) => ({ groupId: i.groupKey ? groups.findIndex((g) => g.key === i.groupKey) + 1 || null : null, productId: i.productId, variationId: i.variationId, quantity: i.quantity, wastePercent: i.waste })),
     });
-    if (r.ok) { toast(editingId ? "Recipe updated" : "Recipe saved"); router.push("/manufacturing/recipes"); router.refresh(); }
+    if (r.ok) { toast(editingId ? "Recipe updated" : "Recipe saved"); router.push(backHref); router.refresh(); }
     else { setErr(r.error); if (r.error.code !== "VALIDATION") toast(r.error.message, "error"); }
   });
 
@@ -69,7 +72,7 @@ export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true
   const shareBad = alloc === "manual_percent" && outs.length > 0 && Math.abs(calc.shareSum - 100) > 0.05;
   return (
     <form data-hotkey-form className="contents" onSubmit={(e) => { e.preventDefault(); if (canSave) submit(); }}>
-      <EditorLayout backHref="/manufacturing/recipes" title={editingId ? `Edit recipe — ${initial!.name}` : duplicate ? "Duplicate recipe" : "New recipe (BOM)"} subtitle="What goes into one batch, and what comes out" hints={[["F3", "Find product"], ["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+      <EditorLayout backHref={backHref} title={editingId ? `Edit recipe — ${initial!.name}` : duplicate ? "Duplicate recipe" : "New recipe (BOM)"} subtitle="What goes into one batch, and what comes out" hints={[["F3", "Find product"], ["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Recipe">
             <Field label="Name" required error={err?.fieldErrors?.name}><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Copra → coconut oil (100 kg batch)" required autoFocus={!initial} /></Field>
@@ -89,11 +92,15 @@ export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true
             {outs.length > 0 && <table className="dt mt-1"><thead><tr><th>Output</th><th className="num">Share</th><th className="num">Unit cost</th><th className="num">Margin</th></tr></thead><tbody>
               {outs.map((o, i) => <tr key={o.key}><td className="truncate">{o.name}</td><td className="num">{num2(calc.perOut[i]!.share)}%</td><td className="num font-semibold">{fmt(calc.perOut[i]!.unit, sym)}</td><td className={`num ${calc.perOut[i]!.margin != null && calc.perOut[i]!.margin < 0 ? "text-red-700" : "text-accent"}`}>{calc.perOut[i]!.margin == null ? "—" : `${num2(calc.perOut[i]!.margin)}%`}</td></tr>)}
             </tbody></table>}
-            <p className="text-[11px] text-ink-soft">Actual productions use FIFO cost of the batches consumed.</p>
+            <p className="text-[11px] text-ink-soft">Margin is on the selling price without tax. Actual productions use FIFO cost of the batches consumed.</p>
           </SideSection>}
-          <SideSection title="Instructions"><Textarea rows={5} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Steps for the floor (printed on the batch sheet)" /></SideSection>
+          <SideSection title="How to prepare (optional)">
+            <Textarea rows={5} maxLength={5000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Short steps: marinate 20 min, fry on medium, serve hot" />
+            <Checkbox label="Print on the kitchen slip" checked={print} onChange={(e) => setPrint(e.target.checked)} />
+            <p className="text-[11px] text-ink-soft">{kitchenPrint ? "Prints under the item on the kitchen slip (KOT), and on the batch sheet." : "Kitchen slips leave instructions out for now. Turn them on in Settings › POS settings."}</p>
+          </SideSection>
         </>}
-        footer={<div className="grid grid-cols-5 gap-2"><LinkButton href="/manufacturing/recipes" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>{canSave && <Button type="submit" disabled={pending || !outs.length || !ings.length || shareBad} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : editingId ? "Save changes" : "Save recipe"}</Button>}</div>}>
+        footer={<div className="grid grid-cols-5 gap-2"><LinkButton href={backHref} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>{canSave && <Button type="submit" disabled={pending || !outs.length || !ings.length || shareBad} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : editingId ? "Save changes" : "Save recipe"}</Button>}</div>}>
         {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
 
         <h2 className="mb-1 text-[12px] font-semibold uppercase tracking-wider text-ink-soft">Outputs — what one batch produces</h2>

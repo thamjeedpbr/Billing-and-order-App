@@ -11,7 +11,7 @@ import * as s from "@/lib/db/schema";
 export function variationPickQuery(db: Db, bid: number, where?: SQL) {
   return db.select({
     variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode, plu: s.variations.scalePlu,
-    unit: s.units.shortName, unitId: s.products.unitId, purchasePriceExc: s.variations.purchasePriceExc, sellPriceInc: s.variations.sellPriceInc,
+    unit: s.units.shortName, unitId: s.products.unitId, purchasePriceExc: s.variations.purchasePriceExc, sellPriceInc: s.variations.sellPriceInc, sellPriceExc: s.variations.sellPriceExc,
     taxCategoryId: s.products.taxCategoryId, taxRate: s.taxCategories.nominalRate, taxMode: s.products.taxMode, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, manageStock: s.products.manageStock, serialised: s.products.enableSerialNumbers,
     // cut-to-order: no stock of its own, but it can still be consumed — it draws from this raw product (manufacturing.ts).
     // stockFromRate is that raw product's rate expressed per unit of *this* product, for recipe cost previews.

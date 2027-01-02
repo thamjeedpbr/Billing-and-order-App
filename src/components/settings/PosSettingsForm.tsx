@@ -10,7 +10,7 @@ import { savePosSettingsAction } from "@/lib/services/order-actions";
 import { Radio, Row, Rows } from "./SettingRows";
 
 /** Settings › POS settings (docs/43 §3.1). The print choices show once the ORDER button is on. */
-export function PosSettingsForm({ initial, india, kitchen, noUpi, allNoUpi }: { initial: PosSettings; india: boolean; kitchen: boolean; /** shops with no UPI ID */ noUpi: string[]; allNoUpi: boolean }) {
+export function PosSettingsForm({ initial, india, kitchen, recipes, noUpi, allNoUpi }: { initial: PosSettings; india: boolean; kitchen: boolean; /** the Manufacturing module is on, so products can have recipes */ recipes: boolean; /** shops with no UPI ID */ noUpi: string[]; allNoUpi: boolean }) {
   const router = useRouter();
   const [all, setAll] = useState(initial); const [err, setErr] = useState<string | null>(null); const [busy, start] = useTransition();
   const v = all.orders, set = (p: Partial<PosOrders>) => setAll((x) => ({ ...x, orders: { ...x.orders, ...p } }));
@@ -48,6 +48,9 @@ export function PosSettingsForm({ initial, india, kitchen, noUpi, allNoUpi }: { 
           {pick("kotItems", "all", "Every item")}
         </Rows>}
       </>}
+      {recipes && <Rows title="Recipe on the kitchen slip (KOT)">
+        <Row label="Print the preparation instructions" hint="What you wrote under How to prepare on the recipe prints below the item, on the kitchen's printer and on this counter's. Each recipe can be switched off on its own"><Toggle label="Print the preparation instructions" on={v.kotInstructions} onChange={(kotInstructions) => set({ kotInstructions })} /></Row>
+      </Rows>}
       <Rows title="Print the bill after payment">
         {pick("afterPay", "always", "Always", "The cashier can still take the money without printing. A device can switch it off: More › Print the receipt")}
         {pick("afterPay", "ask", "Ask each time")}

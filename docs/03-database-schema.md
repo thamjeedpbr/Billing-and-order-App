@@ -742,7 +742,8 @@ create table recipes (                                   -- multi-output BOM (e.
   production_cost numeric(18,4) not null default 0,
   ingredients_cost numeric(18,4) not null default 0,     -- cached preview
   batch_cost numeric(18,4) not null default 0,
-  instructions text,
+  instructions text,                                     -- how to prepare it (optional)
+  print_instructions boolean not null default true,      -- on the kitchen slip, when POS settings prints them
   is_active boolean not null default true,
   created_by bigint references users(id),
   created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
