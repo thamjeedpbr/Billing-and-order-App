@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { showMoney } from "@/components/store/show-money";
 import { PAY_LABEL, PICKUP_CASH, ORDER_LIMITS, readyIn, type GuestOrder, type GuestStage, type QrPayment } from "@/lib/qr-menu/order";
-import type { OrderAsk } from "@/lib/services/qr-menu-public";
+import { checkNational, phonePlaceholder, showPhone } from "@/lib/phone-core";
+import type { OrderAsk, PhoneCountry } from "@/lib/services/qr-menu-public";
 import type { Cart } from "./useCart";
 import { OFFERS_TEXT } from "@/lib/qr-menu/offers";
 import type { Push } from "./usePush";
@@ -41,15 +42,30 @@ export function Panel({ vars, title, table, onBack, foot, children }: { vars: CS
 export type Who = { name: string; phone: string };
 export type PlaceError = { message: string; field?: "name" | "phone" } | null;
 
+/**
+ * A guest's phone number: the business's own country code stands before it, and the number is checked as that country
+ * writes it (docs/06 §17), here when the box is left and again by the server. Only one typed with its own + is another country's.
+ */
+export function PhoneField({ country, optional, value, error, onChange }: { country: PhoneCountry; optional: boolean; value: string; /** what the server said */ error: string | null; onChange: (v: string) => void }) {
+  const [wrong, setWrong] = useState<string | null>(null), says = error ?? wrong, home = `+${country.dialCode}`, other = value.startsWith("+");
+  const typed = (v: string) => { const t = v.trimStart(); setWrong(null); onChange(t.startsWith(home) ? t.slice(home.length).trimStart() : t); };
+  const check = () => { const r = other ? null : checkNational(value, country); setWrong(r && !r.ok ? r.message : null); };
+  return (
+    <label className="qm-field"><span>Phone number{optional && <i> (optional)</i>}</span>
+      <span className="qm-phone" data-wrong={says ? "" : undefined}>{!other && <b>{home}</b>}<input type="tel" inputMode="tel" autoComplete="tel" maxLength={30} placeholder={phonePlaceholder(country)} required={!optional} value={value} onChange={(e) => typed(e.target.value)} onBlur={check} aria-invalid={says ? true : undefined} /></span>
+      {says && <em role="alert">{says}</em>}</label>
+  );
+}
+
 export function CartPanel({ vars, table, prices, cart, ask, sym, signed, remembers, onSignOut, who, setWho, pay, setPay, busy, error, onPlace, onBack }: {
   vars: CSSProperties; /** null = from a shared link: picked up */ table: string | null; /** the prices chosen, when there is a choice */ prices: string | null; cart: Cart; ask: OrderAsk; sym: string; /** signed in: no need to ask who they are */ signed: boolean; /** giving both signs them in */ remembers: boolean; onSignOut: () => void; who: Who; setWho: (w: Who) => void; pay: QrPayment | null; setPay: (p: QrPayment) => void; busy: boolean; error: PlaceError; onPlace: () => void; onBack: () => void;
 }) {
   const [noting, setNoting] = useState<number | null>(null);
   const total = cart.total.toDecimalPlaces(ask.round ? 0 : 2).toString();
-  const field = (k: "name" | "phone", label: string, extra: React.InputHTMLAttributes<HTMLInputElement>) => ask[k] !== "off" && (
-    <label className="qm-field"><span>{label}{ask[k] === "optional" && <i> (optional)</i>}</span>
-      <input value={who[k]} onChange={(e) => setWho({ ...who, [k]: e.target.value })} aria-invalid={error?.field === k || undefined} {...extra} />
-      {error?.field === k && <em role="alert">{error.message}</em>}</label>);
+  const nameField = ask.name !== "off" && (
+    <label className="qm-field"><span>Your name{ask.name === "optional" && <i> (optional)</i>}</span>
+      <input value={who.name} onChange={(e) => setWho({ ...who, name: e.target.value })} aria-invalid={error?.field === "name" || undefined} autoComplete="given-name" maxLength={ORDER_LIMITS.name} />
+      {error?.field === "name" && <em role="alert">{error.message}</em>}</label>);
   return (
     <Panel vars={vars} title="Your order" table={table} onBack={onBack} foot={cart.lines.length > 0 && <>
       {error && (signed || !error.field) && <p className="qm-error" role="alert">{error.message}</p>}
@@ -63,9 +79,9 @@ export function CartPanel({ vars, table, prices, cart, ask, sym, signed, remembe
               : <button type="button" className="qm-link" onClick={() => setNoting(l.id)}>Add a note</button>}
           </li>))}</ul>
         <button type="button" className="qm-link" onClick={onBack}>Add more items</button>
-        {signed ? <div className="qm-who"><span><b>{who.name}</b><span>{who.phone}</span></span><button type="button" className="qm-link" disabled={busy} onClick={onSignOut}>Not you?</button></div> : <>
-          {field("name", "Your name", { autoComplete: "given-name", maxLength: ORDER_LIMITS.name })}
-          {field("phone", "Phone number", { type: "tel", inputMode: "tel", autoComplete: "tel", maxLength: 30 })}
+        {signed ? <div className="qm-who"><span><b>{who.name}</b><span>{showPhone(who.phone, ask.country)}</span></span><button type="button" className="qm-link" disabled={busy} onClick={onSignOut}>Not you?</button></div> : <>
+          {nameField}
+          {ask.phone !== "off" && <PhoneField country={ask.country} optional={ask.phone === "optional"} value={who.phone} error={error?.field === "phone" ? error.message : null} onChange={(phone) => setWho({ ...who, phone })} />}
           {remembers && <p className="qm-paid">With both, this phone remembers you for next time.</p>}
         </>}
         {ask.payments.length > 1 ? <fieldset className="qm-pay"><legend>Payment</legend>{ask.payments.map((p) => <label key={p}><input type="radio" name="qm-pay" checked={pay === p} onChange={() => setPay(p)} />{p === "cash" && !table ? PICKUP_CASH : PAY_LABEL[p]}</label>)}</fieldset>

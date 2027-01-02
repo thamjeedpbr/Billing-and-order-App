@@ -14,7 +14,7 @@ import { payments, type QrOrderSettings, type QrPayment } from "@/lib/qr-menu/or
 import { shopOpen } from "@/lib/order-alerts";
 import type { Me } from "@/lib/qr-menu/me";
 import { matchCustomer } from "@/lib/store/customers";
-import { businessCountry } from "@/lib/countries";
+import { businessCountry, type CountryRow } from "@/lib/countries";
 import { arrangedMenu, groupPricesOf } from "./qr-menu";
 import { paymentAccountOf } from "./online-pay";
 
@@ -27,15 +27,16 @@ export type GuestPage =
   /** the code is real but nothing is to be shown: this table is off, or the shop's menu is */
   | { kind: "closed"; shop: string | null; why: "table" | "link" | "shop" };
 
+export type PhoneCountry = Pick<CountryRow, "name" | "dialCode" | "phoneValidation">;
 /** What the cart asks for; null = the shop takes no orders from its menu. */
-export type OrderAsk = Pick<QrOrderSettings, "name" | "phone" | "cancel"> & { payments: QrPayment[]; /** outside the shop's hours */ closed: boolean; /** totals to whole units, as the bill will be */ round: boolean; /** paying online charges nobody (test keys) */ test: boolean; /** the key a browser needs to get messages; null = don't offer them */ push: string | null; /** ask about offers too */ offers: boolean };
+export type OrderAsk = Pick<QrOrderSettings, "name" | "phone" | "cancel"> & { /** the business's country: how a phone number is written and checked */ country: PhoneCountry; payments: QrPayment[]; /** outside the shop's hours */ closed: boolean; /** totals to whole units, as the bill will be */ round: boolean; /** paying online charges nobody (test keys) */ test: boolean; /** the key a browser needs to get messages; null = don't offer them */ push: string | null; /** ask about offers too */ offers: boolean };
 
-export type Place = { businessId: number; shop: string; settings: QrMenuSettings; all: Record<string, unknown>; tz: string; table: { id: number; name: string; enabled: boolean; locationId: number; link: boolean; group: { id: number; name: string } | null; agentId: number | null } | null; modules: Record<string, boolean> | null };
+export type Place = { businessId: number; shop: string; countryId: number | null; settings: QrMenuSettings; all: Record<string, unknown>; tz: string; table: { id: number; name: string; enabled: boolean; locationId: number; link: boolean; group: { id: number; name: string } | null; agentId: number | null } | null; modules: Record<string, boolean> | null };
 
 /** Where a token leads, inside that business's database; null = not a code (or one replaced by a new one). */
 export async function placeOf(bid: number, token: string): Promise<Place | "off" | null> {
   const db = await getDb();
-  const [b] = await db.select({ name: s.businesses.name, settings: s.businesses.settings, modules: s.businesses.enabledModules, tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, bid));
+  const [b] = await db.select({ name: s.businesses.name, settings: s.businesses.settings, modules: s.businesses.enabledModules, countryId: s.businesses.countryId, tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, bid));
   if (!b) return null;
   const settings = qrMenuSettings(b.settings as Record<string, unknown> | null);
   const [t] = await db.select({ id: s.tables_.id, name: s.tables_.name, enabled: s.tables_.qrEnabled, locationId: s.tables_.locationId, kind: s.tables_.kind, agentId: s.tables_.agentId, groupId: s.priceGroups.id, group: s.priceGroups.name }).from(s.tables_)
@@ -44,7 +45,7 @@ export async function placeOf(bid: number, token: string): Promise<Place | "off"
     .where(and(eq(s.tables_.businessId, bid), eq(s.tables_.qrToken, token), isNull(s.tables_.deletedAt), eq(s.tables_.isActive, true)));
   if (!t && settings.shopToken !== token) return null;
   const sub = await businessStanding(bid);
-  return planModules(b.modules ?? {}, sub.features).qr_menu ? { businessId: bid, shop: b.name, settings, all: (b.settings ?? {}) as Record<string, unknown>, tz: b.tz ?? "Asia/Kolkata", modules: b.modules, table: t ? { id: t.id, name: t.name, enabled: t.enabled, locationId: t.locationId, link: t.kind === "link", group: t.groupId ? { id: t.groupId, name: t.group! } : null, agentId: t.agentId } : null } : "off";
+  return planModules(b.modules ?? {}, sub.features).qr_menu ? { businessId: bid, shop: b.name, countryId: b.countryId, settings, all: (b.settings ?? {}) as Record<string, unknown>, tz: b.tz ?? "Asia/Kolkata", modules: b.modules, table: t ? { id: t.id, name: t.name, enabled: t.enabled, locationId: t.locationId, link: t.kind === "link", group: t.groupId ? { id: t.groupId, name: t.group! } : null, agentId: t.agentId } : null } : "off";
 }
 
 /** Run `fn` inside the business a token names; "off" = its menu is not available. */
@@ -68,8 +69,8 @@ export async function waysToPay(p: Place): Promise<QrPayment[]> {
 }
 export const modeOf = (o: Pick<QrOrderSettings, "online">) => (o.online === "test" ? "test" as const : "live" as const);
 const askOf = async (p: Place): Promise<OrderAsk | null> => {
-  const o = p.settings.order, ways = o.on ? await waysToPay(p) : [];
-  return ways.length ? { name: o.name, phone: o.phone, cancel: o.cancel, payments: ways, closed: closedNow(p), round: (p.all.pos as { round_to_whole?: unknown } | undefined)?.round_to_whole === true, test: o.online === "test", push: o.notify ? (await (await import("./push")).pushKeys())?.publicKey ?? null : null, offers: o.notify && o.offers } : null;
+  const o = p.settings.order, ways = o.on ? await waysToPay(p) : [], { name, dialCode, phoneValidation } = businessCountry(p);
+  return ways.length ? { name: o.name, phone: o.phone, country: { name, dialCode, phoneValidation }, cancel: o.cancel, payments: ways, closed: closedNow(p), round: (p.all.pos as { round_to_whole?: unknown } | undefined)?.round_to_whole === true, test: o.online === "test", push: o.notify ? (await (await import("./push")).pushKeys())?.publicKey ?? null : null, offers: o.notify && o.offers } : null;
 };
 
 /** The price group's prices of a signed-in guest. */
@@ -95,5 +96,5 @@ export async function guestPage(token: string, who: Me | null = null): Promise<G
 /** The shop behind a token, for its manifest and icon. */
 export const guestShop = requestCache(async (token: string) => {
   const r = await open(token, (bid) => placeOf(bid, token));
-  return r === "off" || !r ? null : { businessId: r.businessId, name: r.settings.shopName || r.shop, settings: r.settings };
+  return r === "off" || !r ? null : { businessId: r.businessId, name: r.settings.shopName || r.shop, settings: r.settings, link: r.table?.link ?? false };
 });

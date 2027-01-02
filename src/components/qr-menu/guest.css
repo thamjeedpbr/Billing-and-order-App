@@ -129,6 +129,12 @@
 .qm-field i { font-style: normal; font-weight: 400; color: var(--qm-soft-text); }
 .qm-field input { margin-top: 5px; }
 .qm-field input[aria-invalid] { border-color: #c62828; }
+.qm-field .qm-phone { display: flex; align-items: center; height: 46px; margin-top: 5px; border: 1px solid var(--qm-line); border-radius: 10px; background: var(--qm-card); font-weight: 400; }
+.qm-phone[data-wrong] { border-color: #c62828; }
+.qm-phone b { flex: none; padding-left: 12px; font-size: 16px; font-weight: 400; color: var(--qm-soft-text); }
+.qm-phone input { flex: 1; min-width: 0; height: 100%; margin: 0; border: 0; background: none; }
+.qm .qm-phone input:focus-visible { outline: none; }
+.qm-phone:focus-within { outline: 2px solid var(--qm-button); outline-offset: 2px; }
 .qm-field em, .qm-error { display: block; margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: #fdecea; color: #8c1d18; font-style: normal; }
 .qm-panelfoot .qm-error { margin: 0 0 10px; }
 .qm-pay { margin: 16px 0 0; padding: 0; border: 0; }

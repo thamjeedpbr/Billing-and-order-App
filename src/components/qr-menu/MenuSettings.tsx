@@ -48,7 +48,7 @@ export function MenuSettings({ initial, business, icon, color, link, hours, keys
           <h2 className="mb-1 text-[15px] font-semibold">Ordering</h2>
           <Line label="Take orders from the menu" hint="Off: guests can read the menu, not order"><Toggle on={o.on} label="Take orders from the menu" disabled={!canEdit} onChange={(on) => set({ on })} /></Line>
           {o.on && <>
-            <Line label="Name"><Ask label="Name" value={o.name} onChange={(name) => set({ name })} /></Line>
+            <Line label="Name" hint="Name and phone number are asked the same way at tables and on menu links"><Ask label="Name" value={o.name} onChange={(name) => set({ name })} /></Line>
             <Line label="Phone number" hint="With one, the order goes on that customer. Without, on the walk-in customer. Off also hides Sign in"><Ask label="Phone number" value={o.phone} onChange={(phone) => set({ phone })} /></Line>
             <Line label="Pay later" hint="Guests order without choosing a payment, and pay the staff"><Toggle on={o.payLater} label="Pay later" disabled={!canEdit || (o.payLater && ways < 2)} onChange={(payLater) => set({ payLater })} /></Line>
             <Line label="Cash at the table" hint={ways > 1 ? undefined : "At least one way to pay stays on"}><Toggle on={o.cash} label="Cash at the table" disabled={!canEdit || (o.cash && ways < 2)} onChange={(cash) => set({ cash })} /></Line>

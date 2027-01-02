@@ -224,12 +224,28 @@ const dbUrl = (name: string) => { const u = new URL(testUrl); u.pathname = `/${n
     for (const t of [plain, table]) { const p = await page(t); expect(p.menu.group).toBeNull(); expect(JSON.stringify(p.menu)).not.toMatch(/Wholesale|"group":"/); }
 
     const who = { name: "Asha", phone: "9876511111" }, line = (price: string) => [{ id: id.half, qty: 2, note: "", price }];
-    expect(await refused(link, cart({ prices: "group", lines: line("162") }))).toMatchObject({ field: "name" }); // a link always asks who
+    // a link asks who as the settings say
+    await settings({ name: "must", phone: "must" }); expect(await refused(link, cart({ prices: "group", lines: line("162") }))).toMatchObject({ field: "name" });
+    await settings({}); await placed(link, cart({ prices: "group", lines: line("162") })); await clear();
+    expect(seen.order).toMatchObject({ name: "optional", phone: "optional", country: { dialCode: "91", phoneValidation: { length: 10 } } });
+    expect((await refused(link, cart({ ...who, phone: "12345" })))!).toMatchObject({ field: "phone", message: expect.stringMatching(/10 digits for India/) });
     const o = await placed(link, cart({ ...who, prices: "group", lines: line("162") })), d = await doc(o);
     expect(o.table).toBeNull(); expect(Number(o.total)).toBe(324);
     expect(d).toMatchObject({ orderType: "takeaway", priceGroupId: whole, commissionAgentId: rahul!.id, status: "draft" });
     expect((await poll()).orders).toMatchObject([{ table: "Rahul wholesale", customer: "Asha", orderType: "takeaway" }]);
     const normal = await doc(await placed(link, cart({ ...who, prices: "normal" }))); expect(normal).toMatchObject({ priceGroupId: null, commissionAgentId: rahul!.id }); expect(Number(normal.grandTotal)).toBe(360);
+    const { COUNTRIES } = await import("../src/lib/countries"), [was] = await db.select({ c: s.businesses.countryId }).from(s.businesses).where(eq(s.businesses.id, me.business.id));
+    await db.update(s.businesses).set({ countryId: COUNTRIES.find((c) => c.code === "SA")!.id }).where(eq(s.businesses.id, me.business.id));
+    expect((await page(link)).order!.country).toMatchObject({ dialCode: "966" }); expect(await refused(link, cart(who))).toMatchObject({ field: "phone" });
+    await db.update(s.businesses).set({ countryId: was!.c }).where(eq(s.businesses.id, me.business.id));
+    // every other choice in Settings counts on the link too
+    const cash = async () => placed(link, cart({ payment: "cash" }));
+    await settings({ name: "off", phone: "off", payLater: false, cancel: false, notify: false }); expect((await page(link)).order).toMatchObject({ name: "off", phone: "off", payments: ["cash"], cancel: false, push: null, offers: false });
+    expect(await refused(link, cart())).toMatchObject({ reload: true }); expect((await cash()).canCancel).toBe(false); await clear();
+    await settings({ on: false }); expect((await page(link)).order).toBeNull(); expect(await refused(link, cart())).toMatchObject({ reload: true }); await settings({}); expect((await cash()).canCancel).toBe(true); await clear();
+    // installed: the link opens itself again, a table the menu's own address
+    const manifest = async (token: string) => (await (await import("../src/app/(guest)/m/[token]/manifest.webmanifest/route")).GET(new Request("http://x"), { params: Promise.resolve({ token }) })).json();
+    expect(await manifest(link)).toMatchObject({ id: `/m/${link}`, start_url: `/m/${link}` }); expect(await manifest(table)).toMatchObject({ id: `/m/shop/${me.business.id}`, start_url: `/m/${shop}` });
     // signed in with a price group of their own: the link's prices while chosen, else their own; what is shown is what is charged
     const mine = await group("Mine"), vip = { name: "Vimal", phone: "+919876522222", device: "device-vimal-00001" };
     await db.insert(s.variationPrices).values({ variationId: id.half, priceGroupId: mine, priceType: "fixed", value: "150" });

@@ -57,8 +57,7 @@ export async function placeTableOrder(token: string, body: unknown, ua = ""): Pr
     if (!p || p === "off" || (p.table && !p.table.enabled)) return no(p !== "off" && p?.table?.link ? "This link doesn't take orders now. Please ask the shop." : "This table's code doesn't take orders now. Please ask the staff.");
     if (!p.table) return no("Scan the code on your table to order.");
     const table = p.table;
-    // nobody sits at a link: the shop has to know who will collect the order
-    const o = table.link ? { ...p.settings.order, name: "must" as const, phone: "must" as const } : p.settings.order;
+    const o = p.settings.order;
     if (!o.on) return no("The shop isn't taking orders from the menu now. Please ask the staff.", { reload: true });
     if (closedNow(p)) return no("The shop is closed now.", { reload: true });
     if (!(await waysToPay(p)).includes(v.payment)) return no("The shop changed how you can pay. Check it, then place the order again.", { reload: true });
