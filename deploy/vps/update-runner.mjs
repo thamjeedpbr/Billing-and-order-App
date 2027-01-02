@@ -251,7 +251,9 @@ async function doUpdate(req) {
   await step("build", async () => {
     const pub = { NEXT_PUBLIC_SUPABASE_URL: appEnv.NEXT_PUBLIC_SUPABASE_URL ?? "", NEXT_PUBLIC_SUPABASE_ANON_KEY: appEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "" };
     if (!pub.NEXT_PUBLIC_SUPABASE_URL) throw { friendly: "NEXT_PUBLIC_SUPABASE_URL is missing from /etc/billing/billing.env." };
-    await pnpm(["exec", "next", "build"], { ...pub, BUILD_TARGET: "node", SKIP_TYPECHECK: "1", NEXT_TELEMETRY_DISABLED: "1", NODE_OPTIONS: `--max-old-space-size=${Number(conf.BUILD_HEAP_MB) || 3072}` });
+    // the same key for every release keeps server action ids stable (UPDATES.md); empty = Next makes its own
+    const actionsKey = appEnv.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY ?? "";
+    await pnpm(["exec", "next", "build"], { ...pub, NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: actionsKey, BUILD_TARGET: "node", SKIP_TYPECHECK: "1", NEXT_TELEMETRY_DISABLED: "1", NODE_OPTIONS: `--max-old-space-size=${Number(conf.BUILD_HEAP_MB) || 3072}` });
     await run("bash", ["deploy/vps/pack.sh"]);
   });
   await step("migrate", async () => {

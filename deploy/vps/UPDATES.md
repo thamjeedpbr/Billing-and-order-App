@@ -61,6 +61,52 @@ you push.
    ```
    Then run `sudo billing-update` to install the latest `main`.
 
+## Open screens after an update (`NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`)
+
+A screen calls the server by action id. Without a fixed key, Next makes a random one for a build and every id changes,
+so a POS left open on the old release gets "Failed to find Server Action". With the same key in every build, an id is
+`SHA-1(key + file path in the project + ":" + export name)`, plus a first byte that describes the function's
+parameters. The commit, the code inside the function and the folder it is built in make no difference.
+
+An id still changes, and an open screen still has to reload, when the action's:
+
+- file is moved or renamed, or the function is renamed or removed;
+- parameters change (one added, removed, or newly used). `action({...})` actions always have the same first byte;
+- position changes, for a `"use server"` written inside a component: those are numbered in the order they appear in
+  the file, so adding one above can give its id to another. Prefer exported actions in their own file.
+
+Old screens now reach the new code, so keep an action's input compatible with the release before it: make new fields
+optional, or rename the action when its meaning changes.
+
+Both builds read the key: the GitHub release (`ci.yml`, a repository secret) and the server's own update
+(`/etc/billing/billing.env`). The running app reads `billing.env` too. **Use the same value in both places.** Unset or
+empty works as before (a random key); a malformed key stops the build.
+
+### Set it up once
+
+1. On your own computer, in the repository folder, make the key and store it in both places. This never shows it.
+   Replace `root@SERVER` with the server's login.
+   ```bash
+   K=$(openssl rand -base64 32)
+   printf %s "$K" | gh secret set NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
+   printf '\nNEXT_SERVER_ACTIONS_ENCRYPTION_KEY=%s\n' "$K" | ssh root@SERVER 'sed -i "/^NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=/d" /etc/billing/billing.env && cat >> /etc/billing/billing.env'
+   unset K
+   ```
+2. Check that it is there, without showing it. The first prints the secret's name, the second prints `1`:
+   ```bash
+   gh secret list | grep NEXT_SERVER_ACTIONS
+   ssh root@SERVER 'grep -cE "^NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=.{44}$" /etc/billing/billing.env'
+   ```
+3. Release as usual with a tag. No separate restart is needed.
+4. After that release, give the server's own updater the new version. A GitHub release doesn't replace it, and the old
+   one ignores the key:
+   ```bash
+   ssh root@SERVER 'install -m 0755 /var/www/billing/current/deploy/vps/update-runner.mjs /usr/local/lib/billing/update-runner.mjs'
+   ```
+
+The first release with the key still changes every id once; the ones after it don't. Changing the key does the same, so
+change it only if it leaked, in both places, and release straight after.
+
 ## Commands
 
 ```

@@ -19,6 +19,13 @@ function buildId(): string {
   try { return execSync("git rev-parse --short=12 HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim() || "dev"; } catch { return "dev"; }
 }
 
+// The key every website release is built with, so server action ids stay the same (deploy/vps/UPDATES.md). Empty = Next
+// makes its own. Next accepts any text here and only fails later, when a screen uses it, so a bad value stops the build.
+const actionsKey = process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY;
+if (actionsKey && !(/^[A-Za-z0-9+/]+={0,2}$/.test(actionsKey) && [16, 24, 32].includes(Buffer.from(actionsKey, "base64").length))) {
+  throw new Error("NEXT_SERVER_ACTIONS_ENCRYPTION_KEY isn't a valid key: make one with `openssl rand -base64 32` (no spaces or line breaks).");
+}
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   env: { NEXT_PUBLIC_BUILD_ID: buildId() },
