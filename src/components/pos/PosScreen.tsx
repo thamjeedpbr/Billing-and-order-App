@@ -22,6 +22,7 @@ import { markOrderReady } from "@/lib/services/order-actions";
 import { DEFAULT_POS_ORDERS, orderSlips, type OrderCan, type PosOrders } from "@/lib/pos-orders";
 import type { ChangedOrder } from "@/lib/print-sale";
 import { PosSales } from "./PosSales";
+import { priceOptions } from "./price-options";
 import { ORDER_LOOK } from "./order-look";
 import { SimpleWeighSheet } from "./simple/SimpleWeighSheet";
 import { SimpleCloseRegister, SimpleOpenRegister, SimpleRegisterReport } from "./simple/SimpleRegisterSheet";
@@ -1104,7 +1105,7 @@ export function PosScreen({
             )}
             {can.changePriceGroup && (
               <Select value={priceGroupId ?? ""} onChange={(e) => setPriceGroupId(e.target.value ? Number(e.target.value) : null)} className="!h-8 !w-[118px] !text-[13px]" title="Price group" aria-label="Price group">
-                <option value="">Default price</option>
+                <option value="">Normal price</option>
                 {catalog.priceGroups.map((g) => (
                   <option key={g.id} value={g.id}>{g.name}</option>
                 ))}
@@ -1244,7 +1245,7 @@ export function PosScreen({
       <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
       {uiMode === "simple" ? (
         <SimplePos
-          priceChoice={specialPg != null && specialPg !== defaultPriceGroupId ? { special: priceGroupId === specialPg, onChange: (on) => setPriceGroupId(on ? specialPg : defaultPriceGroupId) } : null}
+          priceChoice={{ options: priceOptions(catalog.priceGroups, { own: specialPg, normal: defaultPriceGroupId, current: priceGroupId, any: can.changePriceGroup }), value: priceGroupId, onChange: setPriceGroupId }}
               uiLocked={uiLocked}
               printerLabel={printerLabel}
               onPrinter={can.print !== false ? () => setPrinterOpen(true) : undefined}

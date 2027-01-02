@@ -893,3 +893,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - *Edit* on an open order, on both POS screens: it comes back into the cart and is saved on the same order and token (`src/lib/services/order-edit.ts`, permission `sales_order.update`). The kitchen gets only what changed; the slips print again marked *CHANGED ORDER*.
 - Order cards and lists leave out items at quantity 0 (taken off, or cancelled by the kitchen).
 - No migration, no new permission. Tests: `tests/pos-orders-db.test.ts`.
+
+## POS: price choice for every customer — 2027-01-01 — docs/modules/pricing.md
+- Simple POS: the price row under the customer shows for walk-ins too, with every price group (`pos.change_price_group`). A walk-in starts on the normal price, a customer on their own group. Classic: "Default price" now reads "Normal price".
+- An order now keeps the price group it was taken on (it was not stored before), and a POS bill or an order on the normal price stays normal for a customer with a price group, so Edit, a kept bill and "You saved" are right.
+- No migration, no new permission. Tests: `tests/price-options.test.ts`.

@@ -268,7 +268,8 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput, keepDate: D
     locationId: input.locationId,
     contactId,
     customerGroupId: contact.customerGroupId,
-    priceGroupId: input.priceGroupId ?? contact.priceGroupId,
+    // the counter and an order say which price was used: none = the normal price, chosen even for a customer with a group
+    priceGroupId: input.priceGroupId ?? (input.subType === "pos" || input.fromOrder ? null : contact.priceGroupId),
     subType: input.subType,
     source: input.subType === "pos" ? "pos" : "invoice",
     docDate: at,
