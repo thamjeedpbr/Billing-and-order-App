@@ -170,6 +170,8 @@ export const lineInSchema = z.object({
   quantity: z.coerce.number().positive("Qty must be more than 0").default(1),
   unitPrice: optNum.default(null),
   serial: optText(60),
+  /** warranty job: this part or work is not under the warranty, so it is charged at the normal price */
+  notCovered: z.boolean().optional(),
   /** outside part: what the shop paid, per unit */
   cost: optNum.default(null),
   /** line discount (repair.discount): fixed = off each unit, percentage = off the price */
@@ -886,7 +888,7 @@ async function newLine(tx: Tx, session: Session, job: Job, input: Omit<z.infer<t
     line = { ...blankLine(), variationId: svc.variationId, quantity: input.quantity, unitPrice: input.unitPrice, description: input.description, outsideCost: input.cost, warrantyDays: partDays(input.warrantyDays) };
     name = `${input.description} (outside part)`;
   } else if (input.kind === "labour" && input.chargeTypeId) {
-    const c = (await chargePricer(tx, session, job))(input.chargeTypeId, input.unitPrice);
+    const c = (await chargePricer(tx, session, input.notCovered ? { ...job, isWarranty: false } : job))(input.chargeTypeId, input.unitPrice);
     const svc = await serviceProduct(tx, bid, "repair_service");
     line = { ...blankLine(), variationId: svc.variationId, quantity: input.quantity, unitPrice: c.price, description: input.description ?? c.name };
     name = input.description ?? c.name;
@@ -907,7 +909,7 @@ async function newLine(tx: Tx, session: Session, job: Job, input: Omit<z.infer<t
     const group = job.isInternal ? null : await customerPriceGroup(tx, bid, job.contactId, job.locationId);
     const [own] = group ? await tx.select({ price: groupPriceSql(group.id) }).from(s.variations).where(eq(s.variations.id, v.id)) : [];
     const usual = Number(own?.price ?? v.price);
-    const price = input.unitPrice != null && editPrice ? input.unitPrice : job.isWarranty ? warrantyPrice(rs, input.kind, usual, Number(v.cost), job.warrantyKind) : usual;
+    const price = input.unitPrice != null && editPrice ? input.unitPrice : job.isWarranty && !input.notCovered ? warrantyPrice(rs, input.kind, usual, Number(v.cost), job.warrantyKind) : usual;
     let serials: string[] | undefined;
     if (v.serialised && input.kind === "part") {
       if (!input.serial) throw new AppError("Scan the IMEI / serial number of this part", "serial");

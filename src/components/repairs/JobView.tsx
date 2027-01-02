@@ -350,7 +350,7 @@ export function JobLines({ v, perms, sym }: { v: RepairJobView; perms: Perms; sy
 }
 
 /** A line as addLineAction takes it, without the job. */
-export type NewLine = { kind: "part" | "labour" | "outside"; variationId: number | null; chargeTypeId: number | null; description: string | null; quantity: string; unitPrice: string | null; serial: string | null; cost: string | null;
+export type NewLine = { notCovered?: boolean; kind: "part" | "labour" | "outside"; variationId: number | null; chargeTypeId: number | null; description: string | null; quantity: string; unitPrice: string | null; serial: string | null; cost: string | null;
   warrantyDays?: string; discountType?: "fixed" | "percentage"; discountValue?: string };
 /** `onAdd` (Edit bill): hands the line over instead of saving it on the job. */
 export function AddLineModal({ v, kind, perms, sym, onClose, onAdd }: { v: RepairJobView; kind: "part" | "labour" | "outside"; perms: Perms; sym: string; onClose: () => void; onAdd?: (line: NewLine, name: string, price: string) => void }) {
@@ -358,6 +358,9 @@ export function AddLineModal({ v, kind, perms, sym, onClose, onAdd }: { v: Repai
   const [q, setQ] = useState(""); const [hits, setHits] = useState<Part[]>([]); const [pick, setPick] = useState<Part | null>(null);
   const [qty, setQty] = useState("1"); const [price, setPrice] = useState(job.isWarranty && kind === "labour" ? "0" : ""); const [serial, setSerial] = useState(""); const [desc, setDesc] = useState("");
   const [freeText, setFreeText] = useState(kind !== "part");
+  const [notCovered, setNotCovered] = useState(false);
+  // an outside part is priced by hand, so the warranty rule never touches it
+  const canExclude = job.isWarranty && kind !== "outside";
   const [cost, setCost] = useState("");
   const [wDays, setWDays] = useState("");
   const [disc, setDisc] = useState<{ type: "fixed" | "percentage"; value: string }>({ type: "fixed", value: "" });
@@ -381,7 +384,7 @@ export function AddLineModal({ v, kind, perms, sym, onClose, onAdd }: { v: Repai
     const r = await searchPartsAction(code, job.locationId, job.isInternal ? null : job.contactId);
     const h = r[0];
     if (!h) { toast(`Couldn't find ${code} — search it again`, "error"); return; }
-    setPick(h); setScanned(fresh); setPrice(job.isWarranty || !(Number(h.price) > 0) ? "" : String(Number(h.price)));
+    setPick(h); setScanned(fresh); setPrice((job.isWarranty && !notCovered) || !(Number(h.price) > 0) ? "" : String(Number(h.price)));
   };
   const addFromBarcode = async (raw: string) => {
     const code = raw.trim(); if (looking) return;
@@ -399,7 +402,7 @@ export function AddLineModal({ v, kind, perms, sym, onClose, onAdd }: { v: Repai
     const code = raw.trim(); if (!code) return;
     const r = await searchPartsAction(code, job.locationId, job.isInternal ? null : job.contactId);
     const exact = r.length === 1 ? r[0] : undefined;
-    if (exact) { setPick(exact); setPrice(job.isWarranty ? "" : String(Number(exact.price))); return; }
+    if (exact) { setPick(exact); setPrice(job.isWarranty && !notCovered ? "" : String(Number(exact.price))); return; }
     if (canScanAdd && isBarcode(code) && !r.length) { await addFromBarcode(code); return; }
     setQ(code);
   };
@@ -411,7 +414,7 @@ export function AddLineModal({ v, kind, perms, sym, onClose, onAdd }: { v: Repai
   const save = () => {
     setErr(null);
     const line: NewLine = { kind, variationId: freeText ? null : pick?.variationId ?? null, chargeTypeId: freeText ? charge?.chargeTypeId ?? null : null, description: desc || null, quantity: qty, unitPrice: charge && freeText && price === charge.amount ? null : price || null, serial: serial || null,
-      cost: kind === "outside" ? cost || null : null, ...(kind !== "labour" && wDays !== "" ? { warrantyDays: wDays } : {}), ...(perms.discount && Number(disc.value) > 0 ? { discountType: disc.type, discountValue: disc.value } : {}) };
+      cost: kind === "outside" ? cost || null : null, ...(canExclude && notCovered ? { notCovered: true } : {}), ...(kind !== "labour" && wDays !== "" ? { warrantyDays: wDays } : {}), ...(perms.discount && Number(disc.value) > 0 ? { discountType: disc.type, discountValue: disc.value } : {}) };
     if (onAdd) { onAdd(line, freeText ? desc : pick!.name, price || pick?.price || "0"); return; }
     start(async () => {
       const r = await addLineAction({ jobId: job.id, ...line });
@@ -438,7 +441,7 @@ export function AddLineModal({ v, kind, perms, sym, onClose, onAdd }: { v: Repai
           {looking && <p className="text-[13px] text-ink-soft">Looking up {q.trim() || "the barcode"}…</p>}
           <div className="max-h-64 overflow-auto rounded-md border border-line">
             {hits.map((h) => (
-              <button key={h.variationId} type="button" onClick={() => { setPick(h); setPrice(job.isWarranty ? "" : String(Number(h.price))); }} className="flex w-full items-center gap-2 border-b border-line-soft px-3 py-2 text-left text-[14px] last:border-0 hover:bg-sel">
+              <button key={h.variationId} type="button" onClick={() => { setPick(h); setPrice(job.isWarranty && !notCovered ? "" : String(Number(h.price))); }} className="flex w-full items-center gap-2 border-b border-line-soft px-3 py-2 text-left text-[14px] last:border-0 hover:bg-sel">
                 <span className="min-w-0 flex-1"><b className="font-medium">{h.name}</b> <span className="text-[12px] text-ink-soft">{h.sku}</span></span>
                 {h.manageStock && <span className={`text-[12.5px] ${Number(h.stock) > 0 ? "text-ink-soft" : "text-stop"}`}>{Number(h.stock)} in stock</span>}
                 <span className="w-24 text-right tabular-nums">{fmt(h.price, sym)}</span>
@@ -452,9 +455,19 @@ export function AddLineModal({ v, kind, perms, sym, onClose, onAdd }: { v: Repai
         {kind === "outside" && <p className="text-[12.5px] text-ink-soft">A part bought from another shop for this job. It is billed like labour — no stock moves — and its cost counts in the repair profit.</p>}
         {freeText && <Field label={kind === "outside" ? "Part name" : "Work done"} required><Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={kind === "outside" ? "Speaker module (bought from market)" : "Display fitting charge"} autoFocus /></Field>}
         {pick?.serialised && kind === "part" && <Field label="IMEI / serial of the part" required><Input value={serial} onChange={(e) => setSerial(e.target.value)} className="font-mono" /></Field>}
+        {canExclude && (pick || freeText) && <label className="flex items-center gap-2 text-[13.5px]">
+          <input type="checkbox" checked={notCovered} onChange={(e) => {
+            const on = e.target.checked; setNotCovered(on);
+            // the normal price fills in; unticked goes back to the warranty price
+            if (pick) setPrice(on && Number(pick.price) > 0 ? String(Number(pick.price)) : "");
+            else if (charge) setPrice(charge.amount);
+            else setPrice(on ? "" : "0");
+          }} />
+          Not covered by warranty <span className="text-ink-soft">— charge the normal price</span>
+        </label>}
         {(pick || freeText) && <div className="grid grid-cols-2 gap-3">
           <Field label="Qty"><Input type="number" min="0" step="any" value={qty} onChange={(e) => setQty(e.target.value)} disabled={!!pick?.serialised} /></Field>
-          <Field label={kind === "outside" ? "Selling price" : "Price"} hint={job.isWarranty && !freeText && !price ? "Warranty job — warranty price (Settings › Repair)" : !freeText && !perms.editPrice ? "Product price" : undefined}><Input type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)} disabled={(!freeText || !!charge) && !perms.editPrice} /></Field>
+          <Field label={kind === "outside" ? "Selling price" : "Price"} hint={job.isWarranty && !notCovered && !freeText && !price ? "Warranty job — warranty price (Settings › Repair)" : !freeText && !perms.editPrice ? "Product price" : undefined}><Input type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)} disabled={(!freeText || !!charge) && !perms.editPrice} /></Field>
           {kind !== "labour" && <Field label="Part warranty (days)" hint={kind === "part" ? "Empty = the product's warranty" : "Empty = none"}><Input type="number" min="0" step="1" value={wDays} onChange={(e) => setWDays(e.target.value)} placeholder="—" /></Field>}
           {kind === "outside" && <Field label="Cost (what the shop paid, each)" required hint={perms.viewCost ? undefined : "Hidden from staff after saving"}><Input type="number" min="0" step="any" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>}
           {perms.discount && <Field label="Discount">

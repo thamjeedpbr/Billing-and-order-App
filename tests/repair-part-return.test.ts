@@ -146,3 +146,23 @@ run("repair — parts taken back and faulty parts", () => {
     });
   });
 });
+
+run("repair — a line not covered by the warranty", () => {
+  it("takes the normal price on a warranty job", { timeout: 90000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const battery = await f.product("T-Cell", 800, { cost: 300 });
+      await f.receive(battery, 5, 300);
+      const first = { id: (await f.jobs([{ deviceType: "mobile", brand: "X", model: "Y" }])).ids[0]! };
+      await f.labour(first.id, 100);
+      for (const to of ["in_progress", "ready"] as const) await changeStatus(tx, f.session, { jobId: first.id, to });
+      await deliver(tx, f.session, deliverSchema.parse({ jobId: first.id, payments: f.pay(100), warrantyDays: 30 }));
+      const again = await reopen(tx, f.session, { jobId: first.id });
+      // without the permission to edit prices: the tick alone decides
+      const staff = f.mk(f.all.filter((p) => p !== "repair.edit_price"));
+      for (const notCovered of [false, true]) await addLine(tx, staff, lineInSchema.parse({ jobId: again.id, kind: "part", variationId: battery.variationId, notCovered }));
+      const prices = (await getJob(f.session, again.id))!.lines.map((l) => Number(l.unitPrice));
+      expect(prices).toEqual([300, 800]);
+    });
+  });
+});
