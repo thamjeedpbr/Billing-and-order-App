@@ -166,7 +166,7 @@ export function OrderAlert({ config }: { config: AlertConfig }) {
   const one = loud.length === 1 ? loud[0]! : null, oldest = Math.max(...loud.map(age));
   const waiting = oldest < 5_000 ? "a moment" : oldest < 60_000 ? `${Math.round(oldest / 1000)} seconds` : oldest < 3_600_000 ? `${Math.floor(oldest / 60_000)} minute${oldest < 120_000 ? "" : "s"}` : span(oldest);
   const title = one ? (one.auto ? "New order accepted" : "New order") : `${loud.length} new orders`;
-  const kind = (o: AlertOrder) => (o.table ? null : o.online && o.orderType === "takeaway" ? "Pickup" : kindLabel(o.orderType));
+  const kind = (o: AlertOrder) => (o.online && o.orderType === "takeaway" ? "Pickup" : o.table ? null : kindLabel(o.orderType));
   const pay = (o: AlertOrder) => (o.paidOnline ? (o.test ? "Test payment, no real money" : "Paid online") : o.payment ? PAY_WORDS[o.payment] ?? "Not paid" : null);
   const tested = one?.id === TEST.id;
   return (
@@ -178,7 +178,7 @@ export function OrderAlert({ config }: { config: AlertConfig }) {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-11 w-11 sm:h-7 sm:w-7" aria-hidden><path d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" /></svg>
             </span>
             <div><h2 className="text-[27px] font-bold leading-tight sm:text-[21px]">{title}</h2>
-              <p className="mt-0.5 text-[15px] opacity-85 sm:text-ink-soft">{one ? [one.table && one.online ? "From the table" : one.online ? "Online" : "From staff", `waiting ${waiting}`].join(" · ") : `Oldest waiting ${waiting}`}</p></div>
+              <p className="mt-0.5 text-[15px] opacity-85 sm:text-ink-soft">{one ? [one.table && one.online ? (one.orderType === "takeaway" ? "From a menu link" : "From the table") : one.online ? "Online" : "From staff", `waiting ${waiting}`].join(" · ") : `Oldest waiting ${waiting}`}</p></div>
           </div>
           <div className="mt-5 w-full rounded-2xl bg-white px-3.5 py-3 text-left text-ink sm:mt-4 sm:border sm:border-line">
             {one ? (<>

@@ -1,4 +1,5 @@
 "use server";
+import { agentOrNull } from "./commissions";
 import { shopDayOf } from "@/lib/shop-day";
 import { revalidatePath } from "next/cache";
 import { and, eq, sql, inArray, asc, desc, isNull, or, ilike, type SQL } from "drizzle-orm";
@@ -43,6 +44,7 @@ const salesOrderSchema = z.object({
   locationId: z.coerce.number().int(),
   contactId: optInt,
   priceGroupId: optInt,
+  commissionAgentId: optInt,
   orderType: z.enum(["dine_in", "takeaway", "delivery"]).nullable().default(null),
   promisedAt: z.string().nullable().default(null),
   promisedMins: z.coerce.number().optional(),
@@ -131,7 +133,7 @@ export const createSalesOrder = action({
       const d = await insertDocument(tx, session, {
         type: 'sales_order', status: held ? 'draft' : input.status, docType: 'sales_order',
         header: {
-          locationId: input.locationId, contactId, priceGroupId: input.priceGroupId, orderType: input.orderType,
+          locationId: input.locationId, contactId, priceGroupId: input.priceGroupId, commissionAgentId: await agentOrNull(tx, session.business!, input.commissionAgentId), orderType: input.orderType,
           docDate: at,
           promisedAt: resolvedPromisedAt,
           stationId: input.stationId, tableId: input.tableId, covers: input.covers,
@@ -305,6 +307,7 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
       contactId: contactId ?? d.contactId,
       locationId: d.locationId,
       priceGroupId: d.priceGroupId,
+      commissionAgentId: await agentOrNull(tx, session.business!, d.commissionAgentId),
       orderType: d.orderType ?? null,
       tableId: d.tableId,
       covers: d.covers,

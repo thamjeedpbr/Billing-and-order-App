@@ -9,10 +9,13 @@ import { planModules } from "@/lib/platform/subscription";
 import { storeSettings } from "@/lib/store/rules";
 import { businessStanding, StoreApiError } from "@/lib/store/api";
 import { businessClosed } from "@/lib/errors";
-import { guestMenu, qrMenuSettings, type GuestMenuData, type QrMenuSettings } from "@/lib/qr-menu/rules";
+import { guestMenu, qrMenuSettings, withGroupPrices, type GuestMenuData, type QrMenuSettings } from "@/lib/qr-menu/rules";
 import { payments, type QrOrderSettings, type QrPayment } from "@/lib/qr-menu/order";
 import { shopOpen } from "@/lib/order-alerts";
-import { arrangedMenu } from "./qr-menu";
+import type { Me } from "@/lib/qr-menu/me";
+import { matchCustomer } from "@/lib/store/customers";
+import { businessCountry } from "@/lib/countries";
+import { arrangedMenu, groupPricesOf } from "./qr-menu";
 import { paymentAccountOf } from "./online-pay";
 
 /**
@@ -20,14 +23,14 @@ import { paymentAccountOf } from "./online-pay";
  * address (what an installed menu opens). Only what `guestMenu()` lets through leaves the server.
  */
 export type GuestPage =
-  | { kind: "menu"; businessId: number; token: string; table: string | null; install: boolean; menu: GuestMenuData; order: OrderAsk | null }
+  | { kind: "menu"; businessId: number; token: string; table: string | null; /** a link to share: no table to name, orders are picked up */ link: boolean; install: boolean; menu: GuestMenuData; order: OrderAsk | null; /** signed in on this browser (docs/41 §6a) */ me: Me | null; tz: string }
   /** the code is real but nothing is to be shown: this table is off, or the shop's menu is */
-  | { kind: "closed"; shop: string | null; why: "table" | "shop" };
+  | { kind: "closed"; shop: string | null; why: "table" | "link" | "shop" };
 
 /** What the cart asks for; null = the shop takes no orders from its menu. */
 export type OrderAsk = Pick<QrOrderSettings, "name" | "phone" | "cancel"> & { payments: QrPayment[]; /** outside the shop's hours */ closed: boolean; /** totals to whole units, as the bill will be */ round: boolean; /** paying online charges nobody (test keys) */ test: boolean; /** the key a browser needs to get messages; null = don't offer them */ push: string | null; /** ask about offers too */ offers: boolean };
 
-export type Place = { businessId: number; shop: string; settings: QrMenuSettings; all: Record<string, unknown>; tz: string; table: { id: number; name: string; enabled: boolean; locationId: number } | null };
+export type Place = { businessId: number; shop: string; settings: QrMenuSettings; all: Record<string, unknown>; tz: string; table: { id: number; name: string; enabled: boolean; locationId: number; link: boolean; group: { id: number; name: string } | null; agentId: number | null } | null; modules: Record<string, boolean> | null };
 
 /** Where a token leads, inside that business's database; null = not a code (or one replaced by a new one). */
 export async function placeOf(bid: number, token: string): Promise<Place | "off" | null> {
@@ -35,11 +38,13 @@ export async function placeOf(bid: number, token: string): Promise<Place | "off"
   const [b] = await db.select({ name: s.businesses.name, settings: s.businesses.settings, modules: s.businesses.enabledModules, tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, bid));
   if (!b) return null;
   const settings = qrMenuSettings(b.settings as Record<string, unknown> | null);
-  const [t] = await db.select({ id: s.tables_.id, name: s.tables_.name, enabled: s.tables_.qrEnabled, locationId: s.tables_.locationId }).from(s.tables_)
+  const [t] = await db.select({ id: s.tables_.id, name: s.tables_.name, enabled: s.tables_.qrEnabled, locationId: s.tables_.locationId, kind: s.tables_.kind, agentId: s.tables_.agentId, groupId: s.priceGroups.id, group: s.priceGroups.name }).from(s.tables_)
+    // a price group switched off or deleted since: the link goes on, at the normal prices
+    .leftJoin(s.priceGroups, and(eq(s.priceGroups.id, s.tables_.priceGroupId), eq(s.priceGroups.isActive, true), isNull(s.priceGroups.deletedAt)))
     .where(and(eq(s.tables_.businessId, bid), eq(s.tables_.qrToken, token), isNull(s.tables_.deletedAt), eq(s.tables_.isActive, true)));
   if (!t && settings.shopToken !== token) return null;
   const sub = await businessStanding(bid);
-  return planModules(b.modules ?? {}, sub.features).qr_menu ? { businessId: bid, shop: b.name, settings, all: (b.settings ?? {}) as Record<string, unknown>, tz: b.tz ?? "Asia/Kolkata", table: t ?? null } : "off";
+  return planModules(b.modules ?? {}, sub.features).qr_menu ? { businessId: bid, shop: b.name, settings, all: (b.settings ?? {}) as Record<string, unknown>, tz: b.tz ?? "Asia/Kolkata", modules: b.modules, table: t ? { id: t.id, name: t.name, enabled: t.enabled, locationId: t.locationId, link: t.kind === "link", group: t.groupId ? { id: t.groupId, name: t.group! } : null, agentId: t.agentId } : null } : "off";
 }
 
 /** Run `fn` inside the business a token names; "off" = its menu is not available. */
@@ -67,16 +72,25 @@ const askOf = async (p: Place): Promise<OrderAsk | null> => {
   return ways.length ? { name: o.name, phone: o.phone, cancel: o.cancel, payments: ways, closed: closedNow(p), round: (p.all.pos as { round_to_whole?: unknown } | undefined)?.round_to_whole === true, test: o.online === "test", push: o.notify ? (await (await import("./push")).pushKeys())?.publicKey ?? null : null, offers: o.notify && o.offers } : null;
 };
 
-export const guestPage = requestCache(async (token: string): Promise<GuestPage | null> => {
+/** The price group's prices of a signed-in guest. */
+async function pricesFor(bid: number, me: Me) {
+  const db = await getDb(), [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, bid));
+  const c = await matchCustomer(db, bid, me.phone, businessCountry(b!).dialCode, false);
+  return c && c !== "blocked" ? (await groupPricesOf(db, bid, c.id))?.prices ?? null : null;
+}
+
+/** `who`: what this browser's cookie says; not used while the shop takes no orders or asks no phone number. */
+export async function guestPage(token: string, who: Me | null = null): Promise<GuestPage | null> {
   const r = await open(token, async (bid): Promise<GuestPage | "off" | null> => {
     const p = await placeOf(bid, token);
     if (!p || p === "off") return p;
-    if (p.table && !p.table.enabled) return { kind: "closed", shop: p.settings.shopName || p.shop, why: "table" };
-    const a = await arrangedMenu(bid);
-    return { kind: "menu", businessId: bid, token, table: p.table?.name ?? null, install: a.settings.install, menu: guestMenu({ ...a, design: a.design?.clean ?? null }), order: await askOf(p) };
+    if (p.table && !p.table.enabled) return { kind: "closed", shop: p.settings.shopName || p.shop, why: p.table.link ? "link" : "table" };
+    const a = await arrangedMenu(bid, null, p.table?.group);
+    const order = await askOf(p), me = order && order.phone !== "off" ? who : null, own = me && await pricesFor(bid, me), menu = guestMenu({ ...a, design: a.design?.clean ?? null });
+    return { kind: "menu", businessId: bid, token, table: p.table?.name ?? null, link: p.table?.link ?? false, install: a.settings.install, menu: own ? withGroupPrices(menu, own) : menu, order, me, tz: p.tz };
   });
   return r === "off" ? { kind: "closed", shop: null, why: "shop" } : r;
-});
+}
 
 /** The shop behind a token, for its manifest and icon. */
 export const guestShop = requestCache(async (token: string) => {

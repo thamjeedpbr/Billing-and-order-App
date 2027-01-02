@@ -1,9 +1,8 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
-import { ulid } from "ulid";
 import { getDb, schema as s } from "@/lib/db/client";
-import { linkBusiness, PUBLIC_TOKEN_RE, publicToken } from "@/lib/db/tenant";
+import { PUBLIC_TOKEN_RE } from "@/lib/db/tenant";
 import { logEvent } from "@/lib/db/log";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
@@ -12,16 +11,17 @@ import { AppError } from "@/lib/errors";
 import type { Session } from "@/lib/auth/session";
 import { orderAcceptOf } from "@/lib/order-alerts";
 import { guestStage, matchLines, ORDER_LIMITS, orderStepSchema, PAYING_MS, placeSchema, UNPAID_MS, type GuestOrder, type OrderStep, type QrPayment } from "@/lib/qr-menu/order";
-import { guestMenu, qrMenuSettings as guestSettings } from "@/lib/qr-menu/rules";
-import { matchCustomer } from "@/lib/store/customers";
+import { guestMenu, pricedMenu, qrMenuSettings as guestSettings } from "@/lib/qr-menu/rules";
 import { onlineActor } from "@/lib/store/orders";
 import { localNow, storeSettings } from "@/lib/store/rules";
 import { confirmPayment, recheckOrderPayment, startPayment, storePayAccount, type PayCtx, type PayOptions } from "@/lib/store/pay";
 import { StoreApiError } from "@/lib/store/api";
-import { nextContactCode } from "./contact-code";
 import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDocument, taxContextFor } from "./documents";
 import { autoAcceptOnline } from "./order-flow";
-import { arrangedMenu } from "./qr-menu";
+import type { Me } from "@/lib/qr-menu/me";
+import { customerFor } from "./qr-guest";
+import { arrangedMenu, groupPricesOf } from "./qr-menu";
+import { agentOrNull } from "./commissions";
 import { endUnpaidJobTx, refundOrderOnlineTx, sendOrderRefunds, unpaidJobKey } from "./online-pay";
 import { keepGuestDeviceTx } from "./push";
 import { closedNow, modeOf, open, placeOf, waysToPay } from "./qr-menu-public";
@@ -31,13 +31,14 @@ import type { Tx } from "./stock";
  * docs/41 §6, §9 — a guest's order from a table's code: placing it, reading it back, cancelling it. It is the same kind
  * of order as the online store's (a draft sales order, `source = 'web'`) with `meta.online.channel = 'qr'` and the
  * table, so the alarm, Accept and billing are the usual ones. Paying online is the store's own (lib/store/pay.ts) with the
- * shop's Razorpay account; the order rings when the money is in, and is dropped after 30 minutes without it. Nothing about a customer is ever read back to the phone.
+ * shop's Razorpay account; the order rings when the money is in, and is dropped after 30 minutes without it. Nothing about a customer is ever read back to the phone, but the
+ * prices of their price group (docs/41 §6a).
  */
 
 /** `reload`: the menu the guest sees is out of date. */
 export type Refused = { ok: false; message: string; field?: "name" | "phone"; reload?: boolean };
 /** `pay`: open Razorpay's window with this. `payError`: the order is there, paying isn't possible just now. */
-export type Placed = { ok: true; order: GuestOrder; pay?: PayOptions; payError?: string } | Refused;
+export type Placed = { ok: true; order: GuestOrder; pay?: PayOptions; payError?: string; /** gave a name and a number: signed in from now on */ me?: Me } | Refused;
 const no = (message: string, more: Partial<Refused> = {}): Refused => ({ ok: false, message, ...more });
 const REFUSED = "The shop can't take this order here. Please ask the staff.";
 type OnlineMeta = { online?: { channel?: string; payment?: QrPayment; paymentStatus?: string; payAt?: string; test?: boolean; name?: string; phone?: string; cancelledBy?: "customer" | "unpaid" } };
@@ -53,9 +54,11 @@ export async function placeTableOrder(token: string, body: unknown, ua = ""): Pr
   const v = input.data;
   const r = await open(token, async (bid): Promise<Placed> => {
     const p = await placeOf(bid, token);
-    if (!p || p === "off" || (p.table && !p.table.enabled)) return no("This table's code doesn't take orders now. Please ask the staff.");
+    if (!p || p === "off" || (p.table && !p.table.enabled)) return no(p !== "off" && p?.table?.link ? "This link doesn't take orders now. Please ask the shop." : "This table's code doesn't take orders now. Please ask the staff.");
     if (!p.table) return no("Scan the code on your table to order.");
-    const o = p.settings.order, table = p.table;
+    const table = p.table;
+    // nobody sits at a link: the shop has to know who will collect the order
+    const o = table.link ? { ...p.settings.order, name: "must" as const, phone: "must" as const } : p.settings.order;
     if (!o.on) return no("The shop isn't taking orders from the menu now. Please ask the staff.", { reload: true });
     if (closedNow(p)) return no("The shop is closed now.", { reload: true });
     if (!(await waysToPay(p)).includes(v.payment)) return no("The shop changed how you can pay. Check it, then place the order again.", { reload: true });
@@ -82,14 +85,17 @@ export async function placeTableOrder(token: string, body: unknown, ua = ""): Pr
           select count(*) filter (where status = 'draft' and meta->'online'->>'deviceId' = ${v.device})::int as device,
                  count(*) filter (where status = 'draft' and table_id = ${table.id})::int as at_table, count(*)::int as day
           from documents where business_id = ${bid} and type = 'sales_order' and source = 'web' and created_at > now() - interval '1 day' and meta->'online'->>'channel' = 'qr'`);
-        if (n!.device >= ORDER_LIMITS.waitingPerDevice || n!.at_table >= ORDER_LIMITS.waitingPerTable) throw new Stop(no("Your earlier orders are still waiting for the shop. Please wait a moment, or ask the staff."));
+        if (n!.device >= ORDER_LIMITS.waitingPerDevice || n!.at_table >= (table.link ? ORDER_LIMITS.waitingPerLink : ORDER_LIMITS.waitingPerTable)) throw new Stop(no("Your earlier orders are still waiting for the shop. Please wait a moment, or ask the staff."));
         if (n!.day >= ORDER_LIMITS.perDay) throw new Stop(no(REFUSED));
 
         // the menu as it is now decides what can be ordered, and at which price
-        const a = await arrangedMenu(bid);
-        const m = matchLines(guestMenu({ ...a, design: null }), v.lines);
-        if (!m.ok) throw new Stop(no(`${m.message} Check your order and try again.`, { reload: true }));
+        const a = await arrangedMenu(bid, null, table.group), chosen = v.prices === "group" ? table.group : null;
         const contactId = phone ? await customerFor(tx, bid, phone, name, country.dialCode) : await walkIn(tx, bid);
+        if (!contactId) throw new Stop(no(REFUSED));
+        // the link's group when the guest chose it; else their own prices, if they have any
+        const own = phone && !chosen ? await groupPricesOf(tx, bid, contactId) : null, group = chosen ?? own;
+        const m = matchLines(pricedMenu(guestMenu({ ...a, design: null }), !!chosen), v.lines, own?.prices);
+        if (!m.ok) throw new Stop(no(`${m.message} Check your order and try again.`, { reload: true }));
         const facts = new Map((await tx.execute<{ id: number; tax: number | null; unit: number | null; kitchen: boolean }>(sql`
           select v.id, p.tax_category_id as tax, p.unit_id as unit, p.requires_processing as kitchen from variations v join products p on p.id = v.product_id
           where v.business_id = ${bid} and v.id = any(${`{${m.lines.map((l) => l.id).join(",")}}`}::bigint[])`)).map((f) => [Number(f.id), f]));
@@ -105,7 +111,7 @@ export async function placeTableOrder(token: string, body: unknown, ua = ""): Pr
         const d = await insertDocument(tx, actor, {
           type: "sales_order", status: "draft", docType: "sales_order",
           header: {
-            locationId: table.locationId, tableId: table.id, contactId, orderType: "dine_in", docDate: new Date(), notes: null, source: "web", isKitchenOrder: lines.some((l) => l.isKitchenItem),
+            locationId: table.locationId, tableId: table.id, contactId, priceGroupId: group?.id ?? null, commissionAgentId: await agentOrNull(tx, b!, table.agentId), orderType: table.link ? "takeaway" : "dine_in", docDate: new Date(), notes: null, source: "web", isKitchenOrder: lines.some((l) => l.isKitchenItem),
             meta: { clientKey, online: { channel: "qr", guest: true, name, ...(phone ? { phone } : {}), payment: v.payment, ...(v.payment === "online" ? { paymentStatus: "pending" } : {}), deviceId: v.device, test: v.payment === "online" && modeOf(o) === "test" } },
           },
           lines, totals,
@@ -122,25 +128,13 @@ export async function placeTableOrder(token: string, body: unknown, ua = ""): Pr
     }
     if (!out.again) { await autoAcceptOnline(bid, out.id); await notifyOutsideOrder(bid, table.locationId); }
     const order = (await orderView(bid, eq(s.documents.id, out.id)))!;
-    if (order.online?.state !== "due") return { ok: true, order };
-    try { return { ok: true, order, pay: await payFor(bid, out.id) }; } catch (e) { return { ok: true, order, payError: said(e) }; }
+    const placed = { ok: true as const, order, ...(name && phone && p.settings.order.phone !== "off" ? { me: { name, phone, device: v.device } } : {}) };
+    if (order.online?.state !== "due") return placed;
+    try { return { ...placed, pay: await payFor(bid, out.id) }; } catch (e) { return { ...placed, payError: said(e) }; }
   });
   return !r || r === "off" ? no("The menu isn't available right now. Please ask the staff.") : r;
 }
 
-/** The customer with this number, or a new one from what the guest typed. An existing one is never changed. */
-async function customerFor(tx: Tx, bid: number, phone: string, name: string, dialCode: string): Promise<number> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ecom-signin:${bid}:${phone}`}))`); // the online store's lock too: one customer per number
-  const found = await matchCustomer(tx, bid, phone, dialCode, false);
-  if (found === "blocked") throw new Stop(no(REFUSED));
-  if (found) return found.id;
-  const [c] = await tx.insert(s.contacts).values({
-    businessId: bid, kind: "customer", entityType: "individual", firstName: name || "Guest", displayName: name || "Guest", mobile: phone,
-    code: await nextContactCode(tx, bid, "customer"), publicToken: publicToken(await linkBusiness(tx, bid), ulid().toLowerCase()),
-  }).returning({ id: s.contacts.id });
-  await logEvent(tx, { businessId: bid, userId: null, entity: "contact", entityId: c!.id, action: "created_online", changes: { channel: "qr", guest: true } });
-  return c!.id;
-}
 async function walkIn(tx: Tx, bid: number): Promise<number> {
   const [c] = await tx.select({ id: s.contacts.id }).from(s.contacts).where(and(eq(s.contacts.businessId, bid), eq(s.contacts.isDefault, true))).limit(1);
   if (c) return c.id;
@@ -152,7 +146,7 @@ const byToken = (bid: number, id: string) => and(eq(s.documents.publicId, id), e
 
 async function orderView(bid: number, which: ReturnType<typeof byToken>): Promise<GuestOrder | null> {
   const db = await getDb();
-  const [r] = await db.select({ d: s.documents, table: s.tables_.name, shop: s.businesses.name, sym: s.businesses.currencySymbol, settings: s.businesses.settings }).from(s.documents)
+  const [r] = await db.select({ d: s.documents, table: sql<string | null>`case when ${s.tables_.kind} <> 'link' then ${s.tables_.name} end`, shop: s.businesses.name, sym: s.businesses.currencySymbol, settings: s.businesses.settings }).from(s.documents)
     .innerJoin(s.businesses, eq(s.businesses.id, s.documents.businessId)).leftJoin(s.tables_, eq(s.tables_.id, s.documents.tableId)).where(and(eq(s.documents.businessId, bid), which));
   if (!r) return null;
   const { d } = r, all = (r.settings ?? {}) as Record<string, unknown>, online = ((d.meta ?? {}) as OnlineMeta).online;

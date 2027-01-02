@@ -6,7 +6,7 @@ import { action, AppError } from "@/lib/actions";
 import { isDesktop } from "@/lib/runtime";
 import { COLOR_KEYS, HEX, MAX_MENU_ITEMS, MAX_NOTE, MAX_SLIDES, type ColorKey } from "@/lib/qr-menu/rules";
 import {
-  addMenuItemsTx, addPictureTx, addTablesTx, deleteSlideTx, deleteTableTx, newTableCodeTx, previewDesign, removePictureTx, saveArrangementTx, saveDesignTx, saveMenuSettingsTx, saveSlideTx, saveTableTx,
+  addMenuItemsTx, addPictureTx, addTablesTx, deleteSlideTx, deleteTableTx, newTableCodeTx, previewDesign, removePictureTx, saveArrangementTx, saveDesignTx, saveLinkTx, saveMenuSettingsTx, saveSlideTx, saveTableTx,
   searchForMenu, setItemImageTx, setMenuIconTx, setOnMenuTx,
 } from "@/lib/services/qr-menu";
 import { qrOrderSchema } from "@/lib/qr-menu/order";
@@ -95,6 +95,9 @@ export const addTablesAction = action({
 });
 export const saveTableAction = action({
   schema: z.object({ id, name: text(40).min(1, "Type a name"), kind, enabled: z.boolean() }), permission: "qr_menu.tables", run: (input, session) => write((tx) => saveTableTx(tx, session, input)),
+});
+export const saveLinkAction = action({
+  schema: z.object({ id: id.nullable(), name: text(40).min(1, "Type a name"), locationId: id, priceGroupId: optId, agentId: optId, enabled: z.boolean() }), permission: "qr_menu.tables", run: (input, session) => write((tx) => saveLinkTx(tx, session, input)),
 });
 export const newTableCodeAction = action({ schema: z.object({ id }), permission: "qr_menu.tables", run: (input, session) => write((tx) => newTableCodeTx(tx, session, input.id)) });
 export const deleteTableAction = action({ schema: z.object({ id }), permission: "qr_menu.tables", run: (input, session) => write((tx) => deleteTableTx(tx, session, input.id)) });

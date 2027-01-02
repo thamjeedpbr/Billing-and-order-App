@@ -4,6 +4,8 @@ import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
 import { NOT_ASSET, REAL_MONEY, window, localDay, locScope, pick, optionRows, userName, n2, capRows, dayDate } from "@/lib/reports/sql";
+import { can } from "@/lib/auth/session";
+import { agentFilterOptions } from "@/lib/services/commissions";
 import { DISC_EXC } from "./profit";
 
 /**
@@ -32,11 +34,13 @@ const GROUPS = {
   invoice:   { label: "Invoice",   key: sql`d.id`,   name: sql`coalesce(d.doc_no, '#' || d.id)`, href: sql`'/sales/' || d.id`, col: "Invoice" },
   location:  { label: "Location",  key: sql`coalesce(l.id, 0)`,   name: sql`coalesce(l.name, '—')`, href: sql`null`, col: "Location" },
   user:      { label: "Sold by",   key: sql`d.created_by`, name: userName("u"), href: sql`null`, col: "Sold by" },
+  agent:     { label: "Sales agent", key: sql`coalesce(ag.id, 0)`, name: sql`coalesce(${userName("ag")}, 'No agent')`, href: sql`null`, col: "Sales agent" },
   day:       { label: "Day",       key: sql`(d.doc_date at time zone 'TZ')::date`, name: sql`(d.doc_date at time zone 'TZ')::date::text`, href: sql`null`, col: "Day" },
 } as const;
 type GroupKey = keyof typeof GROUPS;
 const GROUP_KEYS = Object.keys(GROUPS) as GroupKey[];
-const groupOptions = (keys: readonly GroupKey[]) => keys.map((k) => ({ value: k, label: GROUPS[k].label }));
+/** Grouping by agent only where the shop has the commissions module. */
+const groupOptions = (s: Session, keys: readonly GroupKey[]) => keys.filter((k) => k !== "agent" || s.business!.enabledModules?.commissions).map((k) => ({ value: k, label: GROUPS[k].label }));
 
 function groupExprs(g: GroupKey, f: ReportFilters) {
   const G = GROUPS[g];
@@ -54,7 +58,10 @@ const LINE_JOINS = sql`
   left join brands b on b.id = p.brand_id
   left join contacts c on c.id = d.contact_id
   left join locations l on l.id = d.location_id
-  left join users u on u.id = d.created_by`;
+  left join users u on u.id = d.created_by
+  -- a return counts for the agent of the bill it is for
+  left join documents rb on rb.id = d.parent_id and d.type = 'sale_return'
+  left join users ag on ag.id = coalesce(d.commission_agent_id, rb.commission_agent_id)`;
 
 /**
  * The bill-level discount (an invoice / credit-note discount, never folded into line prices — documents.ts) shared out
@@ -74,15 +81,20 @@ const DISC_GROSS_LINE = sql`(coalesce(bd.gross, 0) * ${SHARE})`;
 const MAX = 2000;
 
 // ---------------------------------------------------------------- invoice-wise / item-wise
+/** The agent picked in a filter: one person, `none` = bills without an agent, else everything. */
+const agentWhere = (v: string | undefined) => (v === "none" ? sql`and d.commission_agent_id is null` : Number(v) ? sql`and d.commission_agent_id = ${Number(v)}` : sql``);
+const agentParam = async (s: Session, any: string) => { const a = await agentFilterOptions(s); return a.length ? [{ key: "agent", label: "Sales agent", options: [...a.map((u) => ({ value: String(u.id), label: u.name })), { value: "none", label: "No agent" }], any }] : []; };
+
 /** Header filters shared by both views of the sales report (status, payment, source, customer group, user). */
 function invoiceWhere(session: Session, f: ReportFilters): { where: SQL; status: "final" | "cancelled" | "draft" } {
   const status = pick(f.params.status, ["final", "cancelled", "draft"] as const, "final");
-  const pay = f.params.paymentStatus, group = Number(f.params.customerGroup) || null, user = Number(f.params.user) || null, source = f.params.source;
+  const pay = f.params.paymentStatus, group = Number(f.params.customerGroup) || null, user = Number(f.params.user) || null, source = f.params.source, agent = f.params.agent;
   return { status, where: sql`d.business_id = ${bidOf(session)} and d.type = 'sale' and d.status = ${status}
       and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}
       ${pay === "paid" || pay === "partial" || pay === "due" ? sql`and d.payment_status = ${pay}` : sql``}
       ${group ? sql`and coalesce(d.customer_group_id, c.customer_group_id) = ${group}` : sql``}
       ${user ? sql`and d.created_by = ${user}` : sql``}
+      ${agentWhere(agent)}
       ${source === "pos" || source === "invoice" ? sql`and d.sub_type = ${source}` : sql``}` };
 }
 
@@ -97,11 +109,12 @@ async function salesReport(session: Session, f: ReportFilters): Promise<ReportRe
       (d.grand_total - d.paid_total) as due,
       (select string_agg(distinct pm.name, ', ') from payment_allocations pa join payments p on p.id = pa.payment_id join payment_methods pm on pm.id = p.payment_method_id
         where pa.document_id = d.id and p.deleted_at is null) as methods,
-      ${userName("u")} as sold_by
+      ${userName("u")} as sold_by, ${userName("ag")} as agent
     from documents d
     left join contacts c on c.id = d.contact_id
     left join locations l on l.id = d.location_id
     left join users u on u.id = d.created_by
+    left join users ag on ag.id = d.commission_agent_id
     where ${where}
     order by d.doc_date desc, d.id desc`, MAX, ["subtotal", "discount_amount", "tax_amount", "grand_total", "paid_total", "due"]);
   const total = all.reduce((a, r) => a + Number(r.grand_total), 0), paid = all.reduce((a, r) => a + Number(r.paid_total), 0);
@@ -111,7 +124,7 @@ async function salesReport(session: Session, f: ReportFilters): Promise<ReportRe
       { key: "location", label: "Location" }, { key: "source", label: "Source" }, { key: "payment_status", label: "Payment" },
       { key: "subtotal", label: "Subtotal", kind: "money" }, { key: "discount_amount", label: "Discount", kind: "money" }, { key: "tax_amount", label: "Tax", kind: "money" },
       { key: "grand_total", label: "Total", kind: "money" }, { key: "paid_total", label: "Paid", kind: "money" }, { key: "due", label: "Due", kind: "money" },
-      { key: "methods", label: "Paid by" }, { key: "sold_by", label: "Sold by" },
+      { key: "methods", label: "Paid by" }, { key: "sold_by", label: "Sold by" }, ...(session.business!.enabledModules?.commissions ? [{ key: "agent", label: "Sales agent" }] : []),
     ],
     rows, truncated, whole,
     kpis: [
@@ -310,6 +323,56 @@ async function salesReps(session: Session, f: ReportFilters): Promise<ReportResu
   };
 }
 
+// ---------------------------------------------------------------- sales agents
+/**
+ * What each sales agent's bills brought in (documents.commission_agent_id): agent-wise, or every bill. A return comes off
+ * the agent of the bill it is for, on the day it was made. Cost and profit need `report.profit_loss`, commission `commissions.view_all`. Commission = what
+ * those bills have earned so far, whenever it was earned (commission_entries), for the agent of the bill.
+ */
+async function salesAgents(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const bills = f.view === "bills", profit = can(session, "report.profit_loss"), earns = can(session, "commissions.view_all"), a = f.params.agent;
+  const who = sql`coalesce(d.commission_agent_id, rb.commission_agent_id)`;
+  const pick = a === "none" ? sql`and ${who} is null` : Number(a) ? sql`and ${who} = ${Number(a)}` : bills ? sql`and ${who} is not null` : sql``;
+  // one row per bill and per return first: lines and money never multiply each other
+  const { rows, all, truncated, whole } = await capRows(f, sql`
+    with x as (
+      select d.id, d.type, d.doc_date, d.doc_no, d.parent_id, d.contact_id, ${who} as agent_id,
+        ${SIGN} * d.grand_total as total, case when d.type = 'sale' then d.grand_total - d.paid_total else 0 end as due,
+        ${SIGN} * (coalesce(ln.net, 0) - ${DISC_EXC}) as revenue, coalesce(ln.cogs, 0) as cogs,
+        case when d.type = 'sale' then coalesce((select sum(e.amount) from commission_entries e where e.business_id = d.business_id and e.source_type = 'document' and e.source_id = d.id and e.user_id = d.commission_agent_id), 0) else 0 end as commission
+      from documents d
+      left join documents rb on rb.id = d.parent_id and d.type = 'sale_return'
+      left join lateral (select sum(dl.quantity * dl.unit_price_exc) as net,
+          sum(coalesce((select sum(-m.quantity * coalesce(m.unit_cost, 0)) from stock_movements m where m.document_line_id = dl.id and m.type in ('sale', 'sale_return')), 0)
+            + case when d.type = 'sale' then coalesce((select dl.quantity * rc.unit_cost from repair_line_costs rc where rc.document_line_id = dl.id), 0) else 0 end) as cogs
+        from document_lines dl where dl.document_id = d.id) ln on true
+      where ${docWhere(session, f, true)} ${pick})
+    ${bills ? sql`select x.doc_date, coalesce(x.doc_no, '#' || x.id) || case when x.type = 'sale_return' then ' (return)' else '' end as doc_no, '/sales/' || case when x.type = 'sale_return' then x.parent_id else x.id end as _href,
+        coalesce(${userName("ag")}, 'No agent') as name, coalesce(c.display_name, 'Walk-in') as customer, x.total as net, x.due, x.revenue, x.cogs, x.revenue - x.cogs as profit, x.commission, (x.type = 'sale')::int as invoices
+      from x left join users ag on ag.id = x.agent_id left join contacts c on c.id = x.contact_id order by x.doc_date desc, x.id desc`
+    : sql`select coalesce(${userName("ag")}, 'No agent') as name, coalesce(x.agent_id::text, 'none') as gkey, count(*) filter (where x.type = 'sale')::int as invoices,
+        sum(x.total) filter (where x.type = 'sale') as sales, -coalesce(sum(x.total) filter (where x.type = 'sale_return'), 0) as returns, sum(x.total) as net, sum(x.due) as due,
+        sum(x.revenue) as revenue, sum(x.cogs) as cogs, sum(x.revenue) - sum(x.cogs) as profit, sum(x.commission) as commission
+      from x left join users ag on ag.id = x.agent_id group by 1, 2 order by (coalesce(x.agent_id::text, 'none') = 'none'), net desc`}`, MAX, ["invoices", "net", "due", "revenue", "cogs", "profit", "commission"]);
+  const sum = (k: string) => all.reduce((t, r) => t + Number(r[k] ?? 0), 0);
+  const money = (key: string, label: string) => ({ key, label, kind: "money" as const });
+  const gain = profit ? [money("revenue", "Before tax"), money("cogs", "Cost"), money("profit", "Profit")] : [], paid = earns ? [money("commission", "Commission")] : [];
+  // no permission: the figures don't leave the server either
+  for (const r of new Set([...rows, ...all])) { if (!profit) { delete r.revenue; delete r.cogs; delete r.profit; } if (!earns) delete r.commission; }
+  return {
+    columns: bills
+      ? [{ key: "doc_date", label: "Date", kind: "datetime" }, { key: "doc_no", label: "Bill", kind: "mono", href: "_href" }, { key: "name", label: "Sales agent" }, { key: "customer", label: "Customer" }, money("net", "Total"), money("due", "Due"), ...gain, ...paid]
+      : [{ key: "name", label: "Sales agent" }, { key: "invoices", label: "Bills", kind: "int" }, money("sales", "Sales"), money("returns", "Returns"), money("net", "Net sales"), money("due", "Still to collect"), ...gain, ...paid],
+    rows, truncated, whole,
+    kpis: [
+      { label: "Bills", value: String(sum("invoices")), kind: "int" }, { label: "Net sales", value: n2(sum("net")) },
+      ...(profit ? [{ label: "Profit", value: n2(sum("profit")), tone: sum("profit") >= 0 ? "green" as const : "red" as const }] : []),
+      ...(earns ? [{ label: "Commission", value: n2(sum("commission")) }] : []),
+    ],
+    note: `A return comes off the agent of the bill it is for.${profit ? " Profit = sales before tax and after discounts, less the cost of the goods; the agent's commission is not taken off." : ""}${earns ? " Commission is what these bills have earned the agent so far." : ""}`,
+  };
+}
+
 // ---------------------------------------------------------------- returns
 async function salesReturns(session: Session, f: ReportFilters): Promise<ReportResult> {
   const { rows, all, truncated, whole } = await capRows(f, sql`
@@ -363,7 +426,7 @@ async function dailySales(session: Session, f: ReportFilters): Promise<ReportRes
   };
 }
 
-const groupParam = (keys: readonly GroupKey[], d: GroupKey) => ({ key: "groupBy", label: "Group by", options: groupOptions(keys), default: d });
+const groupParam = (s: Session, keys: readonly GroupKey[], d: GroupKey) => ({ key: "groupBy", label: "Group by", options: groupOptions(s, keys), default: d });
 
 export const SALES_REPORTS: ReportDef[] = [
   { slug: "sales", title: "Sales report", group: "sales", description: "Invoice-wise or item-wise: customer, location, totals, paid, due and payment methods — or every item sold on those invoices.", perm: "report.sales", defaultRange: "month",
@@ -378,14 +441,15 @@ export const SALES_REPORTS: ReportDef[] = [
       { key: "source", label: "Source", options: [{ value: "pos", label: "POS" }, { value: "invoice", label: "Invoice" }], any: "POS + invoices" },
       { key: "customerGroup", label: "Customer group", options: await optionRows(s, "customer_groups"), any: "All customer groups" },
       { key: "user", label: "Sold by", options: await optionRows(s, "users"), any: "Anyone" },
+      ...(await agentParam(s, "Any agent")),
       { key: "category", label: "Category", options: await optionRows(s, "categories"), any: "All categories", views: ["items"] },
     ], run: salesReport },
   { slug: "daily-sales", title: "Daily sales", group: "sales", description: "One row per day: invoices, gross, discount, tax, returns, net and money collected.", perm: "report.sales", defaultRange: "month", run: dailySales },
   { slug: "sales-items", title: "Sales by item", group: "sales", description: "Quantity and value sold, grouped by product, variation, category, brand, customer, invoice, location, user or day.", perm: "report.sales_items", defaultRange: "month",
-    params: async (s) => [groupParam(GROUP_KEYS, "product"), { key: "returns", label: "Returns", options: [{ value: "net", label: "Net of returns" }, { value: "exclude", label: "Sales only" }], default: "net" }, { key: "category", label: "Category", options: await optionRows(s, "categories"), any: "All categories" }],
+    params: async (s) => [groupParam(s, GROUP_KEYS, "product"), { key: "returns", label: "Returns", options: [{ value: "net", label: "Net of returns" }, { value: "exclude", label: "Sales only" }], default: "net" }, { key: "category", label: "Category", options: await optionRows(s, "categories"), any: "All categories" }],
     run: salesByItem },
   { slug: "sales-profit", title: "Profit by item", group: "sales", description: "Revenue against the FIFO cost of what was sold: gross profit and margin by product, category, brand, customer, invoice, location, user or day.", perm: "report.profit_loss", defaultRange: "month",
-    params: async () => [groupParam(GROUP_KEYS, "product")], run: salesProfit },
+    params: async (s) => [groupParam(s, GROUP_KEYS, "product")], run: salesProfit },
   { slug: "trending-products", title: "Trending products", group: "sales", description: "Top sellers by quantity or value, optionally within a category or brand.", perm: "report.sales_items", defaultRange: "month",
     params: async (s) => [
       { key: "by", label: "Rank by", options: [{ value: "qty", label: "Quantity" }, { value: "value", label: "Value" }], default: "qty" },
@@ -395,5 +459,9 @@ export const SALES_REPORTS: ReportDef[] = [
     ], run: trending },
   { slug: "customer-groups", title: "Customer group sales", group: "sales", description: "Sales, returns and net per customer group.", perm: "report.sales", defaultRange: "month", run: customerGroups },
   { slug: "sales-reps", title: "Sales representatives", group: "sales", description: "Per user: invoices raised, returns, money collected and expenses.", perm: "report.sales", defaultRange: "month", run: salesReps },
+  { slug: "sales-agents", title: "Sales by agent", group: "sales", description: "Per sales agent: bills, sales, returns, profit and commission, or every bill that came through them.", perm: "report.sales", module: "commissions", defaultRange: "month",
+    links: [{ label: "Staff commissions", href: "/commissions", perm: "commissions.view_own" }],
+    views: [{ value: "agents", label: "Agent-wise", hint: "One row per agent" }, { value: "bills", label: "Bill-wise", hint: "Every bill that came through an agent" }],
+    params: (s) => agentParam(s, "Every agent"), run: salesAgents },
   { slug: "sales-returns", title: "Sales returns", group: "sales", description: "Credit notes in the window with the invoice they were raised against.", perm: "report.sales", defaultRange: "month", run: salesReturns },
 ];

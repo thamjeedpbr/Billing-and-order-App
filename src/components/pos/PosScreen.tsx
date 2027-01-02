@@ -322,6 +322,7 @@ export function PosScreen({
         locationId,
         contactId: activeContactId,
         priceGroupId,
+        commissionAgentId: agentId,
         orderType: orderType ?? "takeaway",
         promisedMins,
         promisedAt: laterAt ? laterAt.toISOString() : null,
@@ -1246,6 +1247,7 @@ export function PosScreen({
       <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
       {uiMode === "simple" ? (
         <SimplePos
+          agentChoice={agents.length ? { agents, value: agentId, onChange: setAgentId } : null}
           priceChoice={{ options: priceOptions(catalog.priceGroups, { own: specialPg, normal: defaultPriceGroupId, current: priceGroupId, any: can.changePriceGroup }), value: priceGroupId, onChange: setPriceGroupId }}
               uiLocked={uiLocked}
               printerLabel={printerLabel}

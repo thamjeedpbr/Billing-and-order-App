@@ -49,7 +49,13 @@ export function useOrders(store: string, token: string) {
       else if (o === "gone") { setOrders((l) => l.filter((x) => x.id !== ids[i])); writePhone(store, (readPhone<Kept>(store) ?? []).filter((x) => x.id !== ids[i])); }
     });
     setStale(r.some((o) => o === null));
+    return r.every((o) => o && o !== "gone");
   }, [token, put, store]);
+  /** Signed out: the next person on this phone doesn't see what was ordered. An order still on its way stays. */
+  const forget = useCallback(() => {
+    const going = (id: string) => { const st = stages.current.get(id); return !!st && !over(st); };
+    setOrders((l) => l.filter((o) => going(o.id))); writePhone(store, (readPhone<Kept>(store) ?? []).filter((x) => going(x.id)));
+  }, [store]);
 
   useEffect(() => {
     const kept = readPhone<Kept>(store), mine = (Array.isArray(kept) ? kept : []).filter((x) => typeof x?.id === "string" && Date.now() - x.at < ORDERS_KEPT_MS);
@@ -66,5 +72,5 @@ export function useOrders(store: string, token: string) {
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", go); window.removeEventListener("online", go); };
   }, [ids, waiting, load]);
 
-  return { orders, live, stale, now: now + skew, put };
+  return { orders, live, stale, now: now + skew, put, load, forget };
 }

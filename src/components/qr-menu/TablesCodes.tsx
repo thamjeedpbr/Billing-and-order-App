@@ -7,10 +7,14 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { fieldError, Toggle, useRun } from "@/components/store/StoreUI";
 import { addTablesAction, deleteTableAction, newTableCodeAction, saveTableAction } from "@/app/(app)/qr-menu/actions";
 import type { MenuTable } from "@/lib/services/qr-menu";
+import { MenuLinks } from "./MenuLinks";
 import type { ActionResult } from "@/lib/validation/common";
 
 type Loc = { id: number; name: string };
-export function TablesCodes({ tables, locations, origin, canEdit }: { tables: MenuTable[]; locations: Loc[]; origin: string; canEdit: boolean }) {
+export type LinkOptions = { groups: Loc[]; agents: Loc[] };
+const kindOf = (t: MenuTable) => (t.kind === "area" ? "area" as const : "table" as const);
+export function TablesCodes({ tables: all, locations, origin, options, agentsOff, canEdit }: { tables: MenuTable[]; locations: Loc[]; origin: string; options: LinkOptions; agentsOff: boolean; canEdit: boolean }) {
+  const tables = all.filter((t) => t.kind !== "link"), links = all.filter((t) => t.kind === "link");
   const [modal, setModal] = useState<"add" | MenuTable | null>(null);
   const [loc, setLoc] = useState(0);
   const { run, busy } = useRun();
@@ -28,8 +32,9 @@ export function TablesCodes({ tables, locations, origin, canEdit }: { tables: Me
             {t.token ? <span className="flex flex-wrap gap-1.5 max-sm:order-last max-sm:-ml-2"><a href={`/m/${t.token}`} target="_blank" rel="noreferrer" className="rounded-md px-2 py-1.5 text-[13px] text-accent hover:bg-brand-soft">Open menu</a><button type="button" onClick={() => copy(t)} className="rounded-md px-2 py-1.5 text-[13px] text-accent hover:bg-brand-soft">Copy link</button><a href={`/qr-menu/codes?id=${t.id}`} target="_blank" className="rounded-md px-2 py-1.5 text-[13px] text-accent hover:bg-brand-soft">Print</a></span>
               : canEdit && <Button type="button" variant="secondary" disabled={busy} onClick={() => run(() => newTableCodeAction({ id: t.id }), "Code made")}>Make a code</Button>}
             {canEdit && <Button type="button" variant="ghost" className="max-sm:order-last" onClick={() => setModal(t)}>Change</Button>}
-            <Toggle on={t.enabled} disabled={!canEdit || busy} label={`${t.name}'s code works`} onChange={(enabled) => run(() => saveTableAction({ id: t.id, name: t.name, kind: t.kind, enabled }), enabled ? `${t.name}'s code works` : `${t.name}'s code is off`)} />
+            <Toggle on={t.enabled} disabled={!canEdit || busy} label={`${t.name}'s code works`} onChange={(enabled) => run(() => saveTableAction({ id: t.id, name: t.name, kind: kindOf(t), enabled }), enabled ? `${t.name}'s code works` : `${t.name}'s code is off`)} />
           </li>))}</ul>}
+      <MenuLinks links={loc ? links.filter((t) => t.locationId === loc) : links} locations={locations} first={loc || locations[0]?.id || 0} origin={origin} options={options} agentsOff={agentsOff} canEdit={canEdit} />
       {modal === "add" && <AddTables locations={locations} first={loc || locations[0]?.id || 0} onClose={() => setModal(null)} />}
       {modal && modal !== "add" && <EditTable key={modal.id} t={modal} onClose={() => setModal(null)} />}
     </div>
@@ -60,7 +65,7 @@ function AddTables({ locations, first, onClose }: { locations: Loc[]; first: num
 }
 
 function EditTable({ t, onClose }: { t: MenuTable; onClose: () => void }) {
-  const [name, setName] = useState(t.name), [kind, setKind] = useState(t.kind);
+  const [name, setName] = useState(t.name), [kind, setKind] = useState(kindOf(t));
   const [res, setRes] = useState<ActionResult<unknown> | null>(null);
   const { run, busy } = useRun();
   const { ask, confirmDialog } = useConfirm();

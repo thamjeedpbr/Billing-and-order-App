@@ -117,7 +117,7 @@ export function qrMenuSettings(settings: Record<string, unknown> | null | undefi
 // ── The menu ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** One thing a guest can choose of a product: the product itself, or Half / Full. */
-export type MenuChoice = { id: number; name: string; price: string; soldOut: boolean };
+export type MenuChoice = { id: number; name: string; price: string; /** in the link's price group */ group?: string; soldOut: boolean; /** the signed-in customer's price group makes it cheaper */ special?: boolean };
 export type MenuItem = { id: number; name: string; description: string; image: string | null; categoryId: number; popular: boolean; soldOut: boolean; choices: MenuChoice[] };
 export type MenuSlide = { id: number; kind: "slide" | "banner"; image: string | null; title: string; subtitle: string; link: { type: "category" | "product"; id: number } | null };
 /** All a guest's phone is given. Nothing hidden may ever be in here. */
@@ -127,10 +127,12 @@ export type GuestMenuData = {
   categories: Array<{ id: number; name: string }>; items: MenuItem[]; slides: MenuSlide[]; design: CleanDesign | null;
   /** the shop takes orders from the menu */
   ordering: boolean;
+  /** opened from a link with a price group: its name. No other group is ever named here. */
+  group: string | null;
 };
 
 /** A product as the staff arrange it: with what guests don't see. */
-export type ArrangedChoice = { id: number; name: string; price: string; on: boolean; soldOut: boolean };
+export type ArrangedChoice = { id: number; name: string; price: string; group?: string; on: boolean; soldOut: boolean };
 export type ArrangedItem = {
   productId: number; productName: string; productDescription: string; productImage: string | null; title: string; description: string; image: string | null;
   categoryId: number; on: boolean; popular: boolean; soldOut: boolean; choices: ArrangedChoice[];
@@ -146,12 +148,12 @@ export const slideLive = (s: Pick<ArrangedSlide, "startsOn" | "endsOn" | "isActi
  * What guests see of the arranged menu: the one place that leaves out hidden products, categories, choices and offers
  * that aren't running. The guest page (server) and the preview both use it, so they can't differ.
  */
-export function guestMenu(a: { settings: QrMenuSettings; shop: string; sym: string; categories: ArrangedCategory[]; items: ArrangedItem[]; slides: ArrangedSlide[]; design: CleanDesign | null; today: string }): GuestMenuData {
+export function guestMenu(a: { settings: QrMenuSettings; shop: string; sym: string; categories: ArrangedCategory[]; items: ArrangedItem[]; slides: ArrangedSlide[]; design: CleanDesign | null; today: string; group?: string | null }): GuestMenuData {
   const catOn = new Map(a.categories.map((c) => [c.id, c.on]));
   const items = a.items.filter((i) => i.on && catOn.get(i.categoryId) !== false && i.choices.some((c) => c.on)).map((i): MenuItem => ({
     id: i.productId, name: i.title || i.productName, description: i.description || i.productDescription, image: i.image ?? i.productImage, categoryId: i.categoryId, popular: i.popular,
     soldOut: i.soldOut || i.choices.filter((c) => c.on).every((c) => c.soldOut),
-    choices: i.choices.filter((c) => c.on).map((c) => ({ id: c.id, name: c.name, price: c.price, soldOut: i.soldOut || c.soldOut })),
+    choices: i.choices.filter((c) => c.on).map((c) => ({ id: c.id, name: c.name, price: c.price, ...(a.group && c.group != null ? { group: c.group } : {}), soldOut: i.soldOut || c.soldOut })),
   }));
   const used = new Set(items.map((i) => i.categoryId)), shown = new Set(items.map((i) => i.id));
   const categories = a.categories.filter((c) => c.on && used.has(c.id)).map((c) => ({ id: c.id, name: c.title || c.name }));
@@ -159,9 +161,17 @@ export function guestMenu(a: { settings: QrMenuSettings; shop: string; sym: stri
   return {
     shop: a.settings.shopName || a.shop, tagline: a.settings.tagline, sym: a.sym, bar: a.settings.bar, look: a.settings.look, note: a.settings.note, colors: a.settings.colors,
     sections: a.settings.sections.filter((x) => x.on), categories, items,
-    slides: a.slides.filter((x) => slideLive(x, a.today)).map(({ id, kind, image, title, subtitle, link }) => ({ id, kind, image, title, subtitle, link: opens(link) })), design: a.design, ordering: a.settings.order.on,
+    slides: a.slides.filter((x) => slideLive(x, a.today)).map(({ id, kind, image, title, subtitle, link }) => ({ id, kind, image, title, subtitle, link: opens(link) })), design: a.design, ordering: a.settings.order.on, group: a.group ?? null,
   };
 }
+
+/** The menu at a customer's price group: its price in place of the usual one. Items without one keep theirs. */
+export function withGroupPrices(menu: GuestMenuData, own: ReadonlyMap<number, string>): GuestMenuData {
+  return { ...menu, items: menu.items.map((i) => ({ ...i, choices: i.choices.map((c) => { const p = own.get(c.id); return p === undefined ? c : { ...c, price: p, special: new Decimal(p).lt(c.price) }; }) })) };
+}
+/** The menu at the prices the guest chose: their link's price group, or the normal ones (a signed-in customer's own). */
+export const pricedMenu = (m: GuestMenuData, useGroup: boolean): GuestMenuData =>
+  (!useGroup || !m.group ? m : { ...m, items: m.items.map((i) => ({ ...i, choices: i.choices.map((c) => ({ ...c, price: c.group ?? c.price, special: undefined })) })) });
 
 /** The lowest price of a product's choices, and whether others cost more ("from ₹180"). */
 export function priceFrom(choices: ReadonlyArray<{ price: string }>): { price: string; from: boolean } {
