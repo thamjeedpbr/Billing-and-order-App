@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Decimal from "decimal.js";
+import { lookupKey, settleRestored } from "./catalogue-lookup";
 import type { loadDraftAction } from "@/lib/services/sales";
 import type { loadOrderForEdit } from "@/lib/services/order-edit";
 import { useNow } from "@/components/ui/useNow";
@@ -87,7 +88,7 @@ export function useCart({
   /** A serial-tracked item tapped / searched without its IMEI: PosScreen asks "Which unit?" (then calls addSerial). */
   onPickUnit?: (item: Item, qty: number) => void;
   /** The page carried only part of a big catalogue (`catalog.more`): search / scan / a category asks the server for the rest. */
-  fetchItems?: (by: { q?: string; categoryId?: number }) => Promise<Item[]>;
+  fetchItems?: (by: { q?: string; categoryId?: number; ids?: number[] }) => Promise<Item[]>;
   /**
    * Scan to add (modules/products.md): a barcode no item has — PosScreen makes the product (or opens the New product
    * window) and hands back the new item for the cart; null = nothing to add now.
@@ -103,9 +104,11 @@ export function useCart({
     return add.length ? { ...baseCatalog, items: [...baseCatalog.items, ...add] } : baseCatalog;
   }, [baseCatalog, extra]);
   const asked = useRef(new Set<string>());
-  const ask = useCallback(async (by: { q?: string; categoryId?: number }): Promise<Item[]> => {
+  /** null = the server could not be asked (offline): not the same as "nothing found". */
+  const ask = useCallback(async (by: { q?: string; categoryId?: number; ids?: number[] }): Promise<Item[] | null> => {
     if (!baseCatalog.more || !fetchItems) return [];
-    const found = await fetchItems(by).catch(() => [] as Item[]);
+    const found = await fetchItems(by).catch(() => null);
+    if (!found) return null;
     if (found.length) setExtra((ex) => { const have = new Set(ex.map((i) => i.variationId)); const add = found.filter((i) => !have.has(i.variationId)); return add.length ? [...ex, ...add] : ex; });
     return found;
   }, [baseCatalog.more, fetchItems]);
@@ -131,14 +134,21 @@ export function useCart({
   const [cat, setCat] = useState<number | null | "featured">(() => (catalog.items.some((i) => i.isFeatured) ? "featured" : null));
   const [q, setQ] = useState("");
   // a big catalogue: what the cashier types (after a pause) and each category tab also look on the server, once each
+  const lookup = baseCatalog.more ? lookupKey(q, cat) : null;
+  /** Lookups the server has answered (or could not): until then an empty grid says it is still looking. */
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
+  const looking = lookup != null && !answered.has(lookup);
   useEffect(() => {
-    if (!baseCatalog.more) return;
-    const t = q.trim().toLowerCase();
-    const key = t.length >= 2 ? `q:${t}` : typeof cat === "number" ? `c:${cat}` : null;
-    if (!key || asked.current.has(key)) return;
-    const timer = setTimeout(() => { asked.current.add(key); void ask(t.length >= 2 ? { q: t } : { categoryId: cat as number }); }, t.length >= 2 ? 250 : 0);
+    if (!lookup || asked.current.has(lookup)) return;
+    const typed = lookup.startsWith("q:");
+    const timer = setTimeout(async () => {
+      asked.current.add(lookup);
+      const found = await ask(typed ? { q: lookup.slice(2) } : { categoryId: Number(lookup.slice(2)) });
+      if (!found) asked.current.delete(lookup); // offline: typing it again asks again
+      setAnswered((a) => new Set(a).add(lookup));
+    }, typed ? 250 : 0);
     return () => clearTimeout(timer);
-  }, [q, cat, baseCatalog.more, ask]);
+  }, [lookup, ask]);
   // Product variants (modules/products.md §Variants): grouped = one tile per product with its variants as chips;
   // separate = every variant is its own tile ("Broiler - Alpha"). Remembered per device.
   const [groupVariants, setGroupVariantsState] = useState(true);
@@ -293,7 +303,7 @@ export function useCart({
     let hit = resolveScan(code, catalog.items, catalog.scaleBarcode);
     // not among the items this page carries: a big catalogue looks the code up on the server first
     let found: Item[] = [];
-    if (!hit && baseCatalog.more) { found = await ask({ q: code }); hit = resolveScan(code, found, catalog.scaleBarcode); }
+    if (!hit && baseCatalog.more) { found = (await ask({ q: code })) ?? []; hit = resolveScan(code, found, catalog.scaleBarcode); }
     if (hit) {
       if (hit.via === "scale") {
         // a price label: the weight is the price ÷ the price per kg (decimal math, lib/barcode/scan.ts)
@@ -342,16 +352,19 @@ export function useCart({
   const [restored, setRestored] = useState(false);
   useEffect(() => {
     const c = storageKey && !skipRestore ? readSavedCart(storageKey) : null;
-    // items no longer sold here are dropped; a kept bill's own lines are left as they were saved
+    // items no longer sold here are dropped; a kept bill's own lines are left as they were saved. A big catalogue's
+    // page does not carry every item: the ones it lacks stay, and the server says below which are still sold
     const known = new Set(catalog.items.map((i) => i.variationId));
-    const kept = c ? c.lines.filter((l) => c.draftId != null || c.editing != null || known.has(l.variationId)).map((l) => ({ ...l, qtyText: undefined })) : [];
+    const ownBill = c != null && (c.draftId != null || c.editing != null);
+    const kept = c ? c.lines.filter((l) => ownBill || baseCatalog.more || known.has(l.variationId)).map((l) => ({ ...l, qtyText: undefined })) : [];
     /* eslint-disable react-hooks/set-state-in-effect -- reads the saved cart once on mount (the server cannot know it) */
     if (c && kept.length) {
       cartKey.current = c.cartKey || cartKey.current;
       prevPg.current = c.priceGroupId; // saved lines keep their saved prices: the re-price effect stays quiet
       const opened = c.editing ? null : initialCustomer; // an order being changed stays its own customer's
       // opened for a customer: their price group, and the effect below re-prices the kept lines
-      setPriceGroupId(opened && c.draftId == null ? opened.priceGroupId ?? opened.groupPriceGroupId ?? defaultPriceGroupId : c.priceGroupId);
+      const pg = opened && c.draftId == null ? opened.priceGroupId ?? opened.groupPriceGroupId ?? defaultPriceGroupId : c.priceGroupId;
+      setPriceGroupId(pg);
       setLines(kept);
       setCustomer(opened ?? c.customer); // opened for a customer (?customer=): the cart is now theirs
       setDraftId(c.draftId);
@@ -363,7 +376,16 @@ export function useCart({
       setPromisedMins(c.promisedMins);
       setLater(c.later);
       if (c.stationId != null && stations.some((st) => st.id === c.stationId)) setStationId(c.stationId);
-      onRestore?.(kept.length);
+      const ids = [...new Set(kept.map((l) => l.variationId).filter((id) => !known.has(id)))].slice(0, 300); // one answer's worth
+      if (!baseCatalog.more || !ids.length) onRestore?.(kept.length);
+      else void ask({ ids }).then((found) => {
+        if (!found) return onRestore?.(kept.length); // offline: the cart stays as it was; the bill itself is checked when it is posted
+        const prices = new Map(found.map((i) => [i.variationId, priceOf(i, pg)]));
+        const how = { asked: new Set(ids), prices, saved: kept, keepAll: ownBill, reprice: !ownBill && pg !== c.priceGroupId };
+        setLines((ls) => settleRestored(ls, how));
+        const back = settleRestored(kept, how).length;
+        if (back) onRestore?.(back);
+      });
     }
     setRestored(true);
     /* eslint-enable react-hooks/set-state-in-effect */
@@ -475,7 +497,7 @@ export function useCart({
     editing, applyOrder,
     lines, setLines, customer, setCustomer, priceGroupId, setPriceGroupId, draftId, draftOrigin,
     discountType, setDiscountType, discountValue, setDiscountValue, priceEdit, setPriceEdit,
-    cat, setCat, q, setQ, groupVariants, setGroupVariants,
+    cat, setCat, q, setQ, looking, groupVariants, setGroupVariants,
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,

@@ -126,7 +126,9 @@ Tables & codes › **Menu links** (`kind = 'link'`, permission `qr_menu.tables`)
 - A price group or agent switched off later is left out; the link goes on at the normal prices.
 - A signed-in customer with a price group of their own (§6a) gets the link's prices while those are chosen; **Normal price** is then
   their own price. Sign in shows on a link as on a table, and stays hidden while Phone number is Off.
-- Orders are for **pickup**: name and phone are always asked, 60 orders may wait (a table: 6), cash reads "Cash when you collect it".
+- Orders are for **pickup**: name and phone are asked as set in Settings (§5; until 2027-01-02 always), 60 orders may wait (a table: 6), cash reads "Cash when you collect it".
+- Every choice in Settings, the look, the design and sold-out items count on a link as on a table. Installed from a link, the app opens
+  that link again, so its prices and ordering stay (a table's opens the menu without a table, §3a).
 - Not built: home delivery with an address.
 
 ## 5. Settings (QR menu › Settings)
@@ -151,7 +153,8 @@ trying it: nobody is charged, so it doesn't count as a way to order, and the gue
 ## 6. The guest's steps
 
 1. Scan, see the menu, add items, a note per item.
-2. Cart: name and phone (as set), payment, **Place order**.
+2. Cart: name and phone (as set), payment, **Place order**. The phone box starts with the code of the business's country (+91, +966) and
+   checks the number as that country writes it (docs/06 §17). A visitor can type another country's number with its own +.
 3. Order page: "Waiting for the shop to accept", then "Accepted, ready in about 20 minutes", "Ready", or "Not accepted"
    with a reason written for guests. It updates by itself while open and makes a sound.
 4. After the order is placed (never before) a card asks to switch on notifications. The browser's own question comes

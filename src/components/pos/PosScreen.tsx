@@ -36,6 +36,7 @@ import { isZatcaPreflight } from "@/lib/zatca/preflight-text";
 import { SettleOrderSheet } from "./SettleOrderSheet";
 import { DoneSheet } from "./DoneSheet";
 import { BillsAndOrdersSheet } from "./BillsAndOrdersSheet";
+import { emptyGrid } from "./catalogue-lookup";
 import { useCart } from "./useCart";
 import { CameraScan } from "@/components/shared/CameraScan";
 import { QuickProductModal } from "@/components/products/QuickProductModal";
@@ -161,7 +162,7 @@ export function PosScreen({
   const onPickUnit = useCallback((item: Item, qty: number) => setUnitPick({ item, qty }), []);
   const onRestoreCart = useCallback((n: number) => toast(translate(prefs.lang, n === 1 ? "Your cart is back: 1 item" : "Your cart is back: {n} items", { n }), "info"), [prefs.lang]);
   // a big catalogue (posCatalog `more`): search / scan / a category finds the rest on the server
-  const fetchItems = useCallback((by: { q?: string; categoryId?: number }) => posItemsAction(locationId, by), [locationId]);
+  const fetchItems = useCallback((by: { q?: string; categoryId?: number; ids?: number[] }) => posItemsAction(locationId, by), [locationId]);
   // Scan to add (modules/products.md): a barcode no item has is made a product in the background and goes in the cart;
   // its line offers "+ Add details" (price, tax…). The lists don't know it → the New product window opens instead.
   const [newCode, setNewCode] = useState<string | null>(null);
@@ -186,7 +187,7 @@ export function PosScreen({
   const {
     lines, setLines, customer, setCustomer, priceGroupId, setPriceGroupId, draftId, draftOrigin,
     discountType, setDiscountType, discountValue, setDiscountValue, priceEdit, setPriceEdit,
-    cat, setCat, q, setQ, groupVariants, setGroupVariants,
+    cat, setCat, q, setQ, looking, groupVariants, setGroupVariants,
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
@@ -1033,12 +1034,14 @@ export function PosScreen({
     return m;
   }, [lines]);
 
+  const empty = emptyGrid({ more: catalog.more, looking, q });
   const mainCatalog = (
     <PosCatalog
       mobilePane={mobilePane}
       items={items}
       draftId={draftId}
       catalog={catalog}
+      empty={empty}
       cat={cat}
       setCat={setCat}
       variantsOf={variantsOf}
@@ -1261,6 +1264,7 @@ export function PosScreen({
           canMoney={{ receive: can.receiveMoney === true, pay: can.payMoney === true, paySupplier: can.paySupplier === true, payStaff: can.payStaff === true, refund: can.refund === true, expense: can.addExpense === true, addCustomer: can.addCustomer === true, addExpenseHead: can.addExpenseHead === true, purchase: can.purchase === true, purchasePay: can.purchasePay === true, addSupplier: can.addSupplier === true, addProduct: can.addProduct === true, attachBill: can.attachBill === true, makeStock: can.makeStock === true }}
           prefs={prefs}
           catalog={catalog}
+          empty={empty}
           items={items}
           cat={cat}
           setCat={setCat}

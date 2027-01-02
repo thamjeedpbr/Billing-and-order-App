@@ -936,3 +936,13 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## Product pictures — 2027-01-02 — docs/modules/products.md
 - Edit product › *Picture*: add, change or remove a product's picture (website only). It is saved at once, apart from the rest of the form, so prices and stock settings are not touched.
 - Shown on the products list, stock list, QR menu and online store (unless those have a picture of their own). No migration, no new permission. Tests: `tests/product-picture.test.ts`.
+
+## POS with more than 500 items: cart after a reload, search message — 2027-01-02 — docs/modules/products.md
+- A cart brought back after a reload keeps items past the first 500 (they used to go without a word); items no longer sold are still taken out.
+- "Looking through all items…" ends when the search has finished; then it says nothing was found.
+- No migration, no new permission. Tests: `tests/pos-big-catalogue.test.ts`.
+
+## Menu links follow every setting; phone numbers in the country's format — 2027-01-02 — docs/41 §4a, §6
+- A menu link asks name and phone as Settings say (it always asked before). The menu installed from a link opens that link again.
+- The guest's phone box shows the business's country code and checks the number as that country writes it, in the cart and at Sign in.
+- No migration, no new permission. Tests: `tests/qr-menu-orders.test.ts`.
