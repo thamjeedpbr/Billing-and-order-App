@@ -116,7 +116,7 @@ create table print_assignments (            -- which template prints a document 
   labels:   { number?: string; date?: string; customer?: string; /* … every printed label, EN + AR */ },
   dateFormat: 'dd/mm/yyyy hh:mm' | 'dd MMM yyyy' | 'yyyy-mm-dd',
   party:    { showAddress, showTaxNo, showPhone, nationalAddress /* KSA building/street/district/postal */ },
-  columns:  { sku, hsn, discount, serial, image, unitPriceIncl, taxPerLine },
+  columns:  { sku, hsn, discount, serial, category /* receipts: small under the item, on */, image, unitPriceIncl, taxPerLine },
   totals:   { words: 'off' | 'en' | 'ar' | 'both', taxSummary: boolean, showPaidAndDue: boolean },
   footer:   { terms?: string, bank?: string, signature: boolean, stamp: boolean, text?: string },
   qr:       { kind: 'auto' | 'zatca' | 'irn' | 'upi' | 'tracking' | 'none', size: 'small' | 'normal' | 'large' },

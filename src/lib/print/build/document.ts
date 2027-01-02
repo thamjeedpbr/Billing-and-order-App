@@ -83,7 +83,7 @@ async function loadPrintable(session: Session, id: number, types: string[], view
       // the Arabic name prints only while the line still carries the product's own name (the counter saves it as the line text), not a typed-over one
       productNameAr: sql<string | null>`case when starts_with(lower(coalesce(nullif(btrim(${s.documentLines.description}), ''), ${s.products.name})), lower(${s.products.name})) then ${s.products.nameAr} end`,
       variationName: sql<string>`case when ${s.documentLines.description} is not null and ${s.documentLines.description} <> '' then 'DEFAULT' else ${s.variations.name} end`,
-      sku: s.variations.sku, unit: s.units.shortName, hsn: s.products.hsnCode, serialised: s.products.enableSerialNumbers,
+      sku: s.variations.sku, unit: s.units.shortName, hsn: s.products.hsnCode, category: sql<string | null>`(select c.name from ${s.categories} c where c.id = ${s.products.categoryId})`, serialised: s.products.enableSerialNumbers,
     }).from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId))
       .where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo),
     d.contactId ? db.query.contacts.findFirst({ where: and(eq(s.contacts.id, d.contactId), eq(s.contacts.businessId, bid)) }) : Promise.resolve(null),

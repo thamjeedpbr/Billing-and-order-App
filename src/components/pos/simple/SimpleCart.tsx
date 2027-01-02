@@ -1,4 +1,5 @@
 "use client";
+import { useEffect, useRef } from "react";
 import type Decimal from "decimal.js";
 import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
@@ -92,6 +93,15 @@ export function SimpleCart({
   // the ghost keeps its place in the list so the eye finds it where the row was
   const rows: Array<{ kind: "line"; line: Line } | { kind: "ghost"; line: Line }> = lines.map((l) => ({ kind: "line" as const, line: l }));
   if (ghost) rows.splice(Math.min(ghost.index, rows.length), 0, { kind: "ghost", line: ghost.line });
+  // newest item at the top; only the look: the bill keeps the order the items were added in
+  rows.reverse();
+  // a new item is at the top: bring it into view when the list was scrolled down
+  const list = useRef<HTMLDivElement>(null);
+  const newest = lines.at(-1)?.key, count = lines.length, before = useRef(count);
+  useEffect(() => {
+    if (count > before.current) list.current?.scrollTo({ top: 0 });
+    before.current = count;
+  }, [newest, count]);
 
   return (
     <aside className="flex w-full min-w-0 flex-col bg-white max-md:min-h-0 max-md:flex-1 md:w-[clamp(320px,38%,460px)] md:shrink-0 md:border-l md:border-line">
@@ -130,7 +140,7 @@ export function SimpleCart({
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div ref={list} className="min-h-0 flex-1 overflow-auto">
         {empty ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-ink-soft">
             <span className="text-[56px]">🛒</span>

@@ -916,3 +916,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Recipe margin now uses the price without tax. AI connector: recipes and profit (docs/26).
 - Migration 0125 (`recipes.print_instructions`). No new permission. Tests: `tests/recipe-profit.test.ts`, `tests/mcp-review.test.ts`.
 - **Made when sold** (modules/manufacturing.md): a recipe item sold past its stock is made with the bill, its ingredients taken out at cost; cancel and edit undo it. Shop switch in Settings › Business (off by default), a switch per recipe (on). `services/make-when-sold.ts`, migration 0126 (`recipes.make_when_sold`), no new permission. Tests: `tests/make-when-sold.test.ts`.
+
+## Simple POS: newest item first; category on receipts — 2027-01-02 — docs/33-print-templates.md
+- Simple POS cart shows the item just added at the top. The bill and its print keep the order the items were added in.
+- Receipts print the item's category in small letters under its name. Switch: Settings › Print templates › Layout › *Category under the item* (on by default). A4 pages and kitchen slips are unchanged. The order bill always prints it.
+- No migration, no new permission. Tests: `tests/print-templates.test.ts`, `tests/simple-cart.test.ts`.
