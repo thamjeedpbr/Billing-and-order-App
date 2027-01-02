@@ -118,6 +118,9 @@ jobs:
           SKIP_TYPECHECK: "1"
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL || 'https://fnxzwjmfzivafrkojgxu.supabase.co' }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_khsew-jrsI-rt8451BDQuQ_ik4A5fzU' }}
+          # keeps server action ids the same from release to release, so open screens keep working (deploy/vps/UPDATES.md);
+          # the same value as in the server's billing.env. Not set = empty = a new random key for this build
+          NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
         run: pnpm exec next build && bash deploy/vps/pack.sh
       - name: SSH key
         if: steps.gate.outputs.run == 'true'
