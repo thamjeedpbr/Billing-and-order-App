@@ -523,6 +523,7 @@ export async function getSale(session: Session, id: number) {
       sku: s.variations.sku,
       unit: s.units.shortName,
       hsn: s.products.hsnCode,
+      category: sql<string | null>`(select c.name from ${s.categories} c where c.id = ${s.products.categoryId})`,
       serialised: s.products.enableSerialNumbers
     }).from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo),
     d.contactId ? db.query.contacts.findFirst({ where: eq(s.contacts.id, d.contactId) }) : Promise.resolve(null),

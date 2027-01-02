@@ -205,6 +205,7 @@ function Lines({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
             <td key={k} style={w.item ? undefined : { width: "46%" }}>
               {r.name}
               {r.nameAr && <div className="ar" dir="rtl" lang="ar" style={{ textAlign: "right" }}>{r.nameAr}</div>}
+              {s.columns.category && r.category && <div style={small}>{r.category}</div>}
               {s.columns.discount && r.discInc && <div style={small}>{lineDiscountText(r.discInc, true)}</div>}
               {r.note && <div style={{ ...small, whiteSpace: "pre-wrap" }}>{r.note}</div>}
               {r.usedNote && <div style={small}>{r.usedNote}</div>}

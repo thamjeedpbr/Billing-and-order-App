@@ -909,6 +909,7 @@ export async function getSalesOrder(session: Session, id: number) {
       productId: s.documentLines.productId,
       variationId: s.documentLines.variationId,
       productName: s.products.name,
+      category: sql<string | null>`(select c.name from ${s.categories} c where c.id = ${s.products.categoryId})`,
       variationName: s.variations.name,
       unit: s.units.shortName,
       quantity: s.documentLines.quantity,

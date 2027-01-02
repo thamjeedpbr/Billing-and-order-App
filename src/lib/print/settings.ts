@@ -55,7 +55,7 @@ export const templateSettingsSchema = z.object({
   labels: z.record(z.string(), text(60)).default({}),
   dateFormat: z.enum(["dd MMM yyyy", "dd/mm/yyyy", "yyyy-mm-dd"]),
   party: z.object({ showAddress: z.boolean(), showTaxNo: z.boolean(), showPhone: z.boolean(), nationalAddress: z.boolean() }),
-  columns: z.object({ sku: z.boolean(), hsn: z.boolean(), discount: z.boolean(), serial: z.boolean(), unitPriceIncl: z.boolean(), taxPerLine: z.boolean() }),
+  columns: z.object({ sku: z.boolean(), hsn: z.boolean(), discount: z.boolean(), serial: z.boolean(), /** thermal: the category under the item */ category: z.boolean(), unitPriceIncl: z.boolean(), taxPerLine: z.boolean() }),
   totals: z.object({ words: z.enum(["off", "en", "ar", "both"]), taxSummary: z.boolean(), showPaidAndDue: z.boolean() }),
   footer: z.object({ terms: text(2000).optional(), bank: text(500).optional(), text: text(500).optional(), signature: z.boolean(), stamp: z.boolean(),
     /** the company's own footer HTML: printed in place of the footer text */
@@ -117,7 +117,7 @@ export const BASE_SETTINGS: TemplateSettings = {
   labels: {},
   dateFormat: "dd MMM yyyy",
   party: { showAddress: true, showTaxNo: true, showPhone: true, nationalAddress: false },
-  columns: { sku: false, hsn: true, discount: true, serial: true, unitPriceIncl: false, taxPerLine: true },
+  columns: { sku: false, hsn: true, discount: true, serial: true, category: true, unitPriceIncl: false, taxPerLine: true },
   totals: { words: "both", taxSummary: true, showPaidAndDue: true },
   footer: { signature: true, stamp: false },
   qr: { kind: "auto", size: "normal" },

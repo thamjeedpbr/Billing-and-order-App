@@ -332,6 +332,22 @@ describe("loyalty points line", () => {
   });
 });
 
+describe("category under the item on receipts", () => {
+  const d = doc(SA, { kind: "pos_bill", lines: [{ ...doc(SA).lines[0]!, category: "Mobiles" }] });
+  const keys = TEMPLATE_KEYS.filter((k) => TEMPLATES[k].paper === "thermal");
+  it("prints on every thermal template, and can be switched off", () => {
+    expect(keys.length).toBeGreaterThan(0);
+    for (const k of keys) {
+      const show = (o: Parameters<typeof resolveSettings>[1]) => html(createElement(TEMPLATES[k].Component, { doc: d, s: resolveSettings(TEMPLATES[k].defaults, o, TEMPLATES[k].locks) }));
+      expect(show(null), k).toMatch(/Phone.*<div[^>]*>Mobiles<\/div>/);
+      expect(show({ columns: { category: false } }), k).not.toContain("Mobiles");
+    }
+  });
+  it("the plain-text receipt too", () => {
+    expect(renderPrintDocText(d, settingsOf("t80.standard"), 48)).toContain("  Mobiles");
+  });
+});
+
 describe("text-mode receipt on PrintDoc (P5)", () => {
   it("India: GSTIN, CGST + SGST, the template's footer, 48 columns", () => {
     const d = doc(IN, { totals: { ...doc(IN).totals, gst: { cgst: "7500.00", sgst: "7500.00", igst: "0.00" } }, footer: "Thanks from Shop" });

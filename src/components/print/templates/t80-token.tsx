@@ -54,7 +54,7 @@ export function T80Token({ order, businessName, timeZone, darkness = "dark", aut
           <table><thead><tr><td className="b">Item</td><td className="r b">Qty</td><td className="r b">Amt</td></tr></thead><tbody>
             {lines.map((l) => { const d = lineDiscountInc(l); return (
               <tr key={l.id}>
-                <td style={{ width: "60%" }}>{nameOf(l)}{l.kitchenNote ? ` (${l.kitchenNote})` : ""}{d && <div style={{ fontSize: "0.85em" }}>{lineDiscountText(d)}</div>}</td>
+                <td style={{ width: "60%" }}>{nameOf(l)}{l.kitchenNote ? ` (${l.kitchenNote})` : ""}{l.category && <div style={{ fontSize: "0.85em" }}>{l.category}</div>}{d && <div style={{ fontSize: "0.85em" }}>{lineDiscountText(d)}</div>}</td>
                 <td className="r">{qtyOf(l)}</td>
                 <td className="r">{money(l.lineTotal)}</td>
               </tr>

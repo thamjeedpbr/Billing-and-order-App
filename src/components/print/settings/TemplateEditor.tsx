@@ -240,6 +240,7 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
               onMove={(a, b) => setLayout("columns", moveItem(columns, a, b))}
               onToggle={(k) => toggleColumn(k as ColumnKey)} />
             {check("columns", "serial", "Serial / IMEI under the item")}
+            {!isA4 && check("columns", "category", "Category under the item")}
             {isA4 && check("columns", "unitPriceIncl", "Unit price including tax")}
             {Object.keys(s.layout.widths).length > 0 && (
               <Button type="button" variant="ghost" onClick={() => setLayout("widths", {})}>Column widths as the template</Button>

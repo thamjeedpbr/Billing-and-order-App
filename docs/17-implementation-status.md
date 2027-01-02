@@ -915,3 +915,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Reports corrected for products that take their stock from another product: Production profit, the product's Production panel, Items report, Production report and investment deals counted their sales at price × factor. Profit & loss and Profit by item were right.
 - Recipe margin now uses the price without tax. AI connector: recipes and profit (docs/26).
 - Migration 0125 (`recipes.print_instructions`). No new permission. Tests: `tests/recipe-profit.test.ts`, `tests/mcp-review.test.ts`.
+
+## Simple POS: newest item first; category on receipts — 2027-01-02 — docs/33-print-templates.md
+- Simple POS cart shows the item just added at the top. The bill and its print keep the order the items were added in.
+- Receipts print the item's category in small letters under its name. Switch: Settings › Print templates › Layout › *Category under the item* (on by default). A4 pages and kitchen slips are unchanged. The order bill always prints it.
+- No migration, no new permission. Tests: `tests/print-templates.test.ts`, `tests/simple-cart.test.ts`.
