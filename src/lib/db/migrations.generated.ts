@@ -2219,6 +2219,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"recipes\" ADD COLUMN \"print_instructions\" boolean DEFAULT true NOT NULL;"
   ]
+ },
+ {
+  "tag": "0126_next_zemo",
+  "when": 1798885435005,
+  "hash": "2d31ef169d0c3f9e85d2c1cd195b21d7ad45af59bea60b5ece37647e9789c41c",
+  "statements": [
+   "ALTER TABLE \"recipes\" ADD COLUMN \"make_when_sold\" boolean DEFAULT true NOT NULL;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

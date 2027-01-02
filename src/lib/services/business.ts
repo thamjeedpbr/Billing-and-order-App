@@ -38,6 +38,8 @@ const schema = z.object({
   transactionEditDays: z.coerce.number().int().min(0),
   pos: z.object({ allow_overselling: z.boolean(), require_serial: z.boolean().default(false), round_to_whole: z.boolean(), print_preview: z.boolean().default(false), ui_mode: z.enum(["classic", "simple"]), language: z.enum(["en", "ml", "hi"]) }),
   manufacturing: z.object({ allow_negative: z.boolean(),
+    // lib/make-when-sold.ts; left out (the module is off) = as it was
+    make_when_sold: z.boolean().optional(),
     // modules/production-planning.md §Settings
     planning: z.object({ forecastDays: z.coerce.number().int().min(1).max(365), coverDays: z.coerce.number().int().min(1).max(120), roundToOrderQty: z.boolean(), countOnOrder: z.boolean(), wholeBatches: z.boolean(), makeSemiFinished: z.boolean() }).optional() }),
   payments: z.object({ opening_first: z.boolean() }),
@@ -85,6 +87,7 @@ export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | nu
   o.taxSystem = fd.get("taxSystem") || "gst";
   o.pos = { allow_overselling: fd.get("pos_allow_overselling") === "on", require_serial: fd.get("pos_require_serial") === "on", round_to_whole: fd.get("pos_round_to_whole") === "on", print_preview: fd.get("pos_print_preview") === "on", ui_mode: fd.get("pos_ui_mode") === "simple" ? "simple" : "classic", language: (["ml", "hi"].includes(String(fd.get("pos_language"))) ? String(fd.get("pos_language")) : "en") as "en" | "ml" | "hi" };
   o.manufacturing = { allow_negative: fd.get("mfg_allow_negative") === "on",
+    ...(fd.has("mfg_make_shown") ? { make_when_sold: fd.get("mfg_make_when_sold") === "on" } : {}),
     ...(fd.has("plan_forecast_days") ? { planning: { forecastDays: fd.get("plan_forecast_days") || 28, coverDays: fd.get("plan_cover_days") || 7, roundToOrderQty: fd.get("plan_round") === "on",
       countOnOrder: fd.get("plan_on_order") === "on", wholeBatches: fd.get("plan_whole") === "on", makeSemiFinished: fd.get("plan_semi") === "on" } } : {}) };
   o.payments = { opening_first: fd.get("pay_opening_first") === "on" };

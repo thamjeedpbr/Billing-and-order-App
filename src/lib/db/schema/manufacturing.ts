@@ -21,6 +21,8 @@ export const recipes = pgTable("recipes", {
   instructions: text("instructions"),
   /** the instructions print under the item on the kitchen's slip, when Settings › POS settings has that on */
   printInstructions: boolean("print_instructions").notNull().default(true),
+  /** a sale with none in stock makes it, taking the ingredients out, when the business has that on (lib/make-when-sold.ts) */
+  makeWhenSold: boolean("make_when_sold").notNull().default(true),
   isActive: boolean("is_active").notNull().default(true),
   createdBy: fk("created_by").references(() => users.id),
   ...timestamps,

@@ -37,6 +37,8 @@ const recipeSchema = z.object({
   instructions: z.string().trim().max(5000).optional().nullable(),
   /** print the instructions on the kitchen's slip; left out = as it was (a new recipe: yes) */
   printInstructions: z.boolean().optional(),
+  /** sold with none in stock: make it then, taking the ingredients out; left out = as it was (a new recipe: yes) */
+  makeWhenSold: z.boolean().optional(),
   isActive: z.boolean().default(true),
   outputs: z.array(z.object({
     /** follows the variation: the service sets it, whatever is sent */
@@ -209,6 +211,7 @@ export const saveRecipe = action({
           batchCost: s4(batchCost),
           instructions: input.instructions || null,
           ...(input.printInstructions === undefined ? {} : { printInstructions: input.printInstructions }),
+          ...(input.makeWhenSold === undefined ? {} : { makeWhenSold: input.makeWhenSold }),
           isActive: input.isActive,
           updatedAt: new Date(),
         }).where(eq(s.recipes.id, recipeId));
@@ -228,6 +231,7 @@ export const saveRecipe = action({
           batchCost: s4(batchCost),
           instructions: input.instructions || null,
           printInstructions: input.printInstructions ?? true,
+          makeWhenSold: input.makeWhenSold ?? true,
           isActive: input.isActive,
           createdBy: session.user.id,
         }).returning({ id: s.recipes.id });
@@ -848,6 +852,10 @@ export const cancelProduction = action({
       if (!doc) throw new AppError("Production order not found");
       assertMyLocation(session, doc.locationId, "Production order not found");
       if (doc.status === "cancelled") throw new AppError("Already cancelled");
+      if (doc.parentId && (doc.meta as { madeForSale?: boolean } | null)?.madeForSale) { // made for a bill: it goes when the bill does
+        const [bill] = await tx.select({ docNo: s.documents.docNo, status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, doc.parentId), eq(s.documents.businessId, bid)));
+        if (bill?.status === "final") throw new AppError(`This was made for bill ${bill.docNo ?? ""}. Cancel or edit that bill instead`);
+      }
 
       if (doc.status === "final") {
         await assertOpenPeriod(tx, bid, doc.docDate);
@@ -901,7 +909,7 @@ export const cancelProduction = action({
   },
 });
 
-export async function listProductions(session: Session, filters: { page?: number; pageSize?: number; search?: string; status?: string; locationId?: number } = {}) {
+export async function listProductions(session: Session, filters: { page?: number; pageSize?: number; search?: string; status?: string; locationId?: number; /** "batches" = entered by someone, "sold" = made with a bill (make-when-sold.ts); left out = both */ made?: string } = {}) {
   assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
@@ -915,6 +923,7 @@ export async function listProductions(session: Session, filters: { page?: number
   if (filters.locationId) {
     conds.push(eq(s.documents.locationId, filters.locationId));
   }
+  if (filters.made === "sold" || filters.made === "batches") conds.push(sql`(${s.documents.meta} ->> 'madeForSale' = 'true') is ${filters.made === "sold" ? sql`true` : sql`not true`}`);
   if (filters.search?.trim()) {
     conds.push(ilike(s.documents.docNo, `%${filters.search.trim()}%`));
   }
@@ -928,6 +937,7 @@ export async function listProductions(session: Session, filters: { page?: number
     locationName: s.locations.name,
     createdBy: s.users.firstName,
     meta: s.documents.meta,
+    forBill: sql<string | null>`(select b.doc_no from documents b where b.id = ${s.documents.parentId} and ${s.documents.meta} ->> 'madeForSale' = 'true')`,
   })
     .from(s.documents)
     .leftJoin(s.locations, eq(s.locations.id, s.documents.locationId))

@@ -51,7 +51,7 @@ const earn = (sell: Decimal, cost: Decimal) => ({ profit: s4(sell.minus(cost)), 
 export type RecipeOutputProfit = { productId: number; variationId: number; name: string; unit: string; quantity: string; share: string; isPrimary: boolean;
   /** one unit, before tax */ sell: string; cost: string | null; unitCost: string | null; profit: string | null; margin: number | null; batchSales: string; batchProfit: string | null };
 export type RecipeView = {
-  id: number; name: string; isActive: boolean; isDefault: boolean; instructions: string | null; printInstructions: boolean;
+  id: number; name: string; isActive: boolean; isDefault: boolean; instructions: string | null; printInstructions: boolean; /** the recipe's own switch (lib/make-when-sold.ts) */ makeWhenSold: boolean;
   ingredients: Array<{ productId: number; variationId: number; name: string; unit: string; quantity: string; waste: string; gross: string; unitCost: string | null; cost: string | null }>;
   outputs: RecipeOutputProfit[];
   batch: { materials: string; production: string; cost: string; sales: string | null; profit: string | null; margin: number | null } | null;
@@ -92,7 +92,7 @@ export async function recipeView(session: Session, recipeId: number): Promise<Re
   });
   const sales = outputs.reduce((a, o) => a.plus(o.batchSales), D(0)), all = earn(sales, cost);
   return {
-    id: r.id, name: r.name, isActive: r.isActive, isDefault: r.outputs.some((o) => o.isDefaultForVariation), instructions: r.instructions, printInstructions: r.printInstructions, ingredients, outputs, noCost,
+    id: r.id, name: r.name, isActive: r.isActive, isDefault: r.outputs.some((o) => o.isDefaultForVariation), instructions: r.instructions, printInstructions: r.printInstructions, makeWhenSold: r.makeWhenSold, ingredients, outputs, noCost,
     batch: showCost ? { materials: s4(materials), production: s4(production), cost: s4(cost), sales: showProfit ? s4(sales) : null, profit: showProfit ? all.profit : null, margin: showProfit ? all.margin : null } : null,
   };
 }

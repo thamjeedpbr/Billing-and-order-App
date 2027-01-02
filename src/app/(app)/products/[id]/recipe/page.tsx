@@ -9,6 +9,7 @@ import { getProduct } from "@/lib/services/products";
 import { getRecipe } from "@/lib/services/manufacturing";
 import { productRecipes, type RecipeView } from "@/lib/services/recipe-profit";
 import { posOrdersOf } from "@/lib/pos-orders";
+import { makesWhenSold } from "@/lib/make-when-sold";
 import { Alert, Badge, Card, EmptyState, LinkButton, RecordHeader, Stat } from "@/components/ui";
 import { RecipeForm } from "@/components/manufacturing/RecipeForm";
 import { InstructionsBox } from "@/components/manufacturing/InstructionsBox";
@@ -28,16 +29,17 @@ export default async function ProductRecipe({ params, searchParams }: { params: 
   if (!p) notFound();
   const here = `/products/${p.id}/recipe`, b = session.business!, sym = b.currencySymbol, db = await getDb();
   const kitchenPrint = posOrdersOf(b.settings as Record<string, unknown>).kotInstructions;
+  const onSale = makesWhenSold(b);
   const canSeeCost = can(session, "manufacturing.recipe.view_cost"), canNew = can(session, "manufacturing.recipe.create"), canEdit = can(session, "manufacturing.recipe.update");
   const [unit] = p.unitId ? await db.select({ n: s.units.shortName }).from(s.units).where(eq(s.units.id, p.unitId)) : [];
 
   if (sp.edit) {
     const r = await getRecipe(Number(sp.edit), session);
     if (!r || !r.outputs.some((o) => o.productId === p.id)) notFound();
-    return <RecipeForm initial={r} sym={sym} canSeeCost={canSeeCost} canSave={canEdit} backHref={here} kitchenPrint={kitchenPrint} />;
+    return <RecipeForm initial={r} sym={sym} canSeeCost={canSeeCost} canSave={canEdit} backHref={here} kitchenPrint={kitchenPrint} makesWhenSold={onSale} />;
   }
   const first = p.variations.find((v) => !v.baseVariationId) ?? p.variations[0];
-  if (sp.new && canNew && p.manageStock && first) return <RecipeForm sym={sym} canSeeCost={canSeeCost} backHref={here} kitchenPrint={kitchenPrint}
+  if (sp.new && canNew && p.manageStock && first) return <RecipeForm sym={sym} canSeeCost={canSeeCost} backHref={here} kitchenPrint={kitchenPrint} makesWhenSold={onSale}
     seed={{ productId: p.id, variationId: first.id, name: p.name + (first.name === "DEFAULT" ? "" : ` - ${first.name}`), unit: unit?.n ?? "", sellPriceInc: first.sellPriceInc, sellPriceExc: first.sellPriceExc }} />;
 
   const recipes = await productRecipes(session, p.id);
@@ -54,7 +56,7 @@ export default async function ProductRecipe({ params, searchParams }: { params: 
           ? <EmptyState title="This product has no recipe of its own" hint={<>It takes its stock from <Link href={`/products/${source.id}`} className="text-brand hover:underline">{source.name}</Link> when it is sold, and its cost with it. A recipe belongs on that product.</>} />
           : !p.manageStock ? <EmptyState title="This product can't have a recipe yet" hint="A recipe puts finished stock in. Turn on stock tracking for this product first." action={can(session, "product.update") && <LinkButton href={`/products/${p.id}/edit`} variant="primary">Edit product</LinkButton>} />
           : <EmptyState title="No recipe yet" hint="Write what goes into it and how to prepare it. You then see what one costs to make and what it earns." action={canNew && <LinkButton href={`${here}?new=1`} variant="primary" hotkey="F2" data-hotkey="new">Add a recipe</LinkButton>} />}</div>}
-        {recipes.map((r) => <RecipeCards key={r.id} r={r} productId={p.id} sym={sym} here={here} canEdit={canEdit} kitchenPrint={kitchenPrint} canSettings={can(session, "settings.business")} only={recipes.length === 1} />)}
+        {recipes.map((r) => <RecipeCards key={r.id} r={r} productId={p.id} sym={sym} here={here} canEdit={canEdit} kitchenPrint={kitchenPrint} onSale={onSale} canSettings={can(session, "settings.business")} only={recipes.length === 1} />)}
         <SaleProfitCard session={session} productId={p.id} sym={sym} recipes={p.stockFromVariationId ? undefined : recipes} />
         <ProductProductionPanel session={session} productId={p.id} sym={sym} />
       </div>
@@ -62,7 +64,7 @@ export default async function ProductRecipe({ params, searchParams }: { params: 
   );
 }
 
-function RecipeCards({ r, productId, sym, here, canEdit, kitchenPrint, canSettings, only }: { r: RecipeView; productId: number; sym: string; here: string; canEdit: boolean; kitchenPrint: boolean; canSettings: boolean; only: boolean }) {
+function RecipeCards({ r, productId, sym, here, canEdit, kitchenPrint, onSale, canSettings, only }: { r: RecipeView; productId: number; sym: string; here: string; canEdit: boolean; kitchenPrint: boolean; onSale: boolean; canSettings: boolean; only: boolean }) {
   const m = (v: string | null | undefined) => (v == null ? "—" : `${sym}${num2(v)}`), pct = (v: number | null | undefined) => (v == null ? "" : `${num2(v)}% margin`), b = r.batch;
   const mine = r.outputs.find((o) => o.productId === productId) ?? r.outputs[0]!, one = mine.unit || "unit", many = r.outputs.length > 1;
   return (
@@ -84,6 +86,10 @@ function RecipeCards({ r, productId, sym, here, canEdit, kitchenPrint, canSettin
               {b && <><tr><td className="text-ink-soft">Production cost</td><td /><td /><td className="num">{m(b.production)}</td></tr><tr className="font-semibold"><td>Cost of a batch</td><td /><td /><td className="num">{m(b.cost)}</td></tr></>}
             </tbody>
           </table></div>
+          <p className="mt-2 text-[12px] text-ink-soft">{!mine.isPrimary ? "Batches put this by-product in stock. Selling it does not take ingredients out."
+            : !r.makeWhenSold ? "Selling it does not take the ingredients out: this recipe is left out. Enter a batch instead, or edit the recipe."
+            : onSale ? "Sold with none in stock, the ingredients go out with the bill."
+            : <>Selling it does not take the ingredients out: enter a batch. {canSettings ? <Link href="/settings/business" className="text-brand hover:underline">Or have every sale do it, in Business settings</Link> : "The owner can have every sale do it, in Business settings."}</>}</p>
         </Card>
       </div>
       <Card>

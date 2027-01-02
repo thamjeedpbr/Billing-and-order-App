@@ -30,6 +30,7 @@ import { getRecipe, listRecipes } from "@/lib/services/manufacturing";
 import { getProduct } from "@/lib/services/products";
 import { productRecipes, saleProfit } from "@/lib/services/recipe-profit";
 import { posOrdersOf } from "@/lib/pos-orders";
+import { makesWhenSold } from "@/lib/make-when-sold";
 import { openPartRequests } from "@/lib/services/repair-extras";
 import { listLanes } from "@/lib/services/lanes";
 import { getTrip } from "@/lib/services/trips";
@@ -213,9 +214,9 @@ export const CATALOG: CatalogEntry[] = [
   }),
   entry({
     name: "productions.list", kind: "read", module: "manufacturing", permission: ["manufacturing.production.view_all"],
-    description: "Production runs (recipes made into products), newest first.",
-    input: z.object({ search, status: z.string().max(20).optional(), page }),
-    run: async (s, q) => paged(await L.productionsPage({ search: q.search, status: q.status }, q.page), q.page),
+    description: "Production runs (recipes made into products), newest first. made = batches (entered by someone) or sold (made by itself with a bill, see forBill); both if left out.",
+    input: z.object({ search, status: z.string().max(20).optional(), made: z.enum(["batches", "sold"]).optional(), page }),
+    run: async (s, q) => paged(await L.productionsPage({ search: q.search, status: q.status, made: q.made }, q.page), q.page),
   }),
   entry({
     name: "commissions.list", kind: "read", module: "commissions", permission: ["commissions.view_own", "commissions.view_all"],
@@ -260,10 +261,10 @@ export const CATALOG: CatalogEntry[] = [
   }),
   entry({
     name: "recipes.list", kind: "read", module: "manufacturing", permission: ["manufacturing.recipe.view"],
-    description: "Recipes (what goes into a batch, what comes out, and how to prepare it). product_id = the recipes that make one product. Give recipe_id for one recipe's ingredients, outputs and preparation instructions. kitchen_slip_instructions says whether the shop's kitchen slips (KOT) print them at all.",
+    description: "Recipes (what goes into a batch, what comes out, and how to prepare it). product_id = the recipes that make one product. Give recipe_id for one recipe's ingredients, outputs and preparation instructions. kitchen_slip_instructions says whether the shop's kitchen slips (KOT) print them at all; ingredients_out_when_sold whether selling a recipe item takes its ingredients out of stock by itself (if not, a batch has to be entered).",
     input: z.object({ search, product_id: id.optional(), recipe_id: id.optional() }),
     run: async (s, q) => {
-      if (!q.recipe_id) return { kitchen_slip_instructions: posOrdersOf(s.business!.settings as Record<string, unknown>).kotInstructions, rows: await listRecipes(s, { search: q.search, productId: q.product_id }) };
+      if (!q.recipe_id) return { kitchen_slip_instructions: posOrdersOf(s.business!.settings as Record<string, unknown>).kotInstructions, ingredients_out_when_sold: makesWhenSold(s.business!), rows: await listRecipes(s, { search: q.search, productId: q.product_id }) };
       return (await getRecipe(q.recipe_id, s)) ?? { error: "No such recipe." };
     },
   }),
