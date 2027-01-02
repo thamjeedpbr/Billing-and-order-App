@@ -36,10 +36,10 @@ const tenantPoolOpts = { ...poolOpts, max: isWorkers ? 1 : 2, idle_timeout: isWo
 // every client's transactions hold their system-log lines until they commit (log-frame.ts, docs/29 §3)
 // every statement has a time limit (query-limit.ts): a stalled one fails, and its pool is closed so the next
 // getDb() opens a fresh one instead of queueing behind connections that will never answer
-const make = (url: string, opts: postgres.Options<Record<string, never>> = poolOpts, onStall: () => void = () => {}) => {
+const connect = (url: string, opts: postgres.Options<Record<string, never>> = poolOpts, onStall: () => void = () => {}) => {
   const raw = postgres(url, opts);
   let closed = false;
-  const client = limitSql(raw, {
+  return limitSql(raw, {
     ms: queryTimeoutMs(),
     onStall: () => {
       if (closed) return;
@@ -49,11 +49,27 @@ const make = (url: string, opts: postgres.Options<Record<string, never>> = poolO
       void raw.end({ timeout: 5 }).catch(() => {});
     },
   });
-  return withLogFrames(drizzle(client, { schema, casing: "snake_case" }));
 };
-export type Db = ReturnType<typeof make>;
+type Client = ReturnType<typeof connect>;
+const toDb = (client: Client) => withLogFrames(drizzle(client, { schema, casing: "snake_case" }));
+export type Db = ReturnType<typeof toDb>;
+const make = (...a: Parameters<typeof connect>): Db => toDb(connect(...a));
 
-let _shared: Db | undefined;
+// Node: one pool per database for the whole process, kept on globalThis. Next builds pages and route handlers as
+// separate bundles, each with its own copy of this module, so a pool in a module variable existed twice: 2 × 5 a copy
+// of the app, 20 for the two on the VPS, over the 15 Supabase's session pooler allows (EMAXCONNSESSION,
+// deploy/vps/PERFORMANCE.md finding 15). Only the connections are shared: each bundle wraps them in its own Drizzle
+// client, because withLogFrames() follows transactions in that bundle's log-frame.ts.
+// Both maps are keyed by address; control and business databases have different pool sizes, so they stay apart.
+type Pools = { control: Map<string, Client>; byUrl: Map<string, Client> };
+const pools: Pools = ((globalThis as { __boDbPools?: Pools }).__boDbPools ??= { control: new Map(), byUrl: new Map() });
+let controlUrl: string | undefined; // read once, as the control database never changes while the app runs
+const wrapped = new WeakMap<Client, Db>();
+function dbOf(client: Client): Db {
+  let db = wrapped.get(client);
+  if (!db) wrapped.set(client, (db = toDb(client)));
+  return db;
+}
 
 // Workers: a request's clients hang off OpenNext's per-request context ({ env, ctx, cf }: a new object for every
 // fetch, kept in its AsyncLocalStorage), so pages, route handlers and server actions all reuse one client per database.
@@ -81,33 +97,41 @@ function perRequest(): Promise<Db> {
  */
 export async function getControlDb(): Promise<Db> {
   if (isWorkers) return perRequest();
-  if (!_shared) {
-    const url = process.env.DATABASE_URL ?? (await connectionString());
+  const url = (controlUrl ??= process.env.DATABASE_URL ?? (await connectionString()));
+  let client = pools.control.get(url);
+  if (!client) {
     // desktop on setup D (docs/24 §2): the business's own database over the internet — TLS, unless it says otherwise
     // a tablet (docs/24 §3): PGlite behind a Unix socket — one session, so one connection, kept open
-    const forget = () => { if (_shared === db) _shared = undefined; };
-    const db: Db = isDirectDesktop() && !/[?&]sslmode=/.test(url) && !/@(localhost|127\.0\.0\.1)[:/]/.test(url) ? make(url, { ...poolOpts, ssl: "require" }, forget) : make(url, { ...poolOpts, ...localSocket(), ...oneSession() }, forget);
-    _shared = db;
+    const forget = () => { if (pools.control.get(url) === made) pools.control.delete(url); };
+    const made: Client = isDirectDesktop() && !/[?&]sslmode=/.test(url) && !/@(localhost|127\.0\.0\.1)[:/]/.test(url) ? connect(url, { ...poolOpts, ssl: "require" }, forget) : connect(url, { ...poolOpts, ...localSocket(), ...oneSession() }, forget);
+    pools.control.set(url, (client = made));
   }
-  return _shared;
+  return dbOf(client);
 }
 /** The desktop app working straight on the business's own (shared) database — setup D. */
 export const isDirectDesktop = () => process.env.APP_RUNTIME === "desktop" && process.env.DESKTOP_SETUP === "direct";
 
 // Businesses' own databases and log databases (docs/20, docs/29): one client per address — per request on Workers,
 // per process elsewhere.
-const tenantClients = new Map<string, Db>();
 export function dbAt(url: string): Db {
-  const m = isWorkers ? requestStore().tenants : tenantClients;
-  let db = m.get(url);
-  if (!db) {
-    // TLS to a business's database unless it is on this machine or the address says (?sslmode=…)
-    const local = /\/\/[^/@]*@?(localhost|127\.0\.0\.1)[:/]/.test(url);
-    const made: Db = make(url, { ...tenantPoolOpts, ...(local || /[?&]sslmode=/.test(url) ? {} : { ssl: "require" as const }) }, () => { if (m.get(url) === made) m.delete(url); });
-    db = made;
-    m.set(url, db);
+  // TLS to a business's database unless it is on this machine or the address says (?sslmode=…)
+  const local = /\/\/[^/@]*@?(localhost|127\.0\.0\.1)[:/]/.test(url);
+  const opts = { ...tenantPoolOpts, ...(local || /[?&]sslmode=/.test(url) ? {} : { ssl: "require" as const }) };
+  if (isWorkers) {
+    const m = requestStore().tenants;
+    let db = m.get(url);
+    if (!db) {
+      const made: Db = make(url, opts, () => { if (m.get(url) === made) m.delete(url); });
+      m.set(url, (db = made));
+    }
+    return db;
   }
-  return db;
+  let client = pools.byUrl.get(url);
+  if (!client) {
+    const made: Client = connect(url, opts, () => { if (pools.byUrl.get(url) === made) pools.byUrl.delete(url); });
+    pools.byUrl.set(url, (client = made));
+  }
+  return dbOf(client);
 }
 
 /**
