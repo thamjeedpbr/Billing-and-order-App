@@ -1,4 +1,5 @@
 "use client";
+import { isOldVersion, OLD_VERSION } from "@/lib/old-version";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { fmt } from "@/components/documents/money";
@@ -44,7 +45,7 @@ export function PosSales({ sym, locationId, big = false, startDue = false, payBl
     void posSalesPage({ locationId, range, pay, from: from || null, to: to || from || null, q, methodId }).then((r) => {
       if (n !== seq.current) return;
       if (r.ok) { setList(r.data); setError(null); } else setError(r.error.message);
-    }, () => { if (n === seq.current) setError(t("Could not reach the server. Check the connection and try again.")); }).finally(() => { if (n === seq.current) setLoading(false); });
+    }, (e) => { if (n === seq.current) setError(t(isOldVersion(e) ? OLD_VERSION : "Could not reach the server. Check the connection and try again.")); }).finally(() => { if (n === seq.current) setLoading(false); });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `t` changes only with the language
   }, [locationId, range, pay, from, to, q, methodId, turn]);
 
@@ -54,7 +55,7 @@ export function PosSales({ sym, locationId, big = false, startDue = false, payBl
     void posSaleDetail({ id }).then((r) => {
       if (n !== seqSale.current) return;
       if (r.ok) { setSale(r.data); setMethods(r.data.methods.filter((m) => m.kind !== "credit")); } else { setError(r.error.message); setOpenId(null); setPayId(null); }
-    }, () => { if (n === seqSale.current) { setError(t("Could not reach the server. Check the connection and try again.")); setOpenId(null); setPayId(null); } });
+    }, (e) => { if (n === seqSale.current) { setError(t(isOldVersion(e) ? OLD_VERSION : "Could not reach the server. Check the connection and try again.")); setOpenId(null); setPayId(null); } });
   };
   const more = async () => {
     const last = list?.rows.at(-1); if (!last || loading) return;

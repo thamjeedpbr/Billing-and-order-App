@@ -28,7 +28,8 @@ const { posSale, posSales } = await import("../src/lib/services/pos-sales");
 const { buildSalePrintDoc } = await import("../src/lib/print/build/sale");
 const { T80Token } = await import("../src/components/print/templates/t80-token");
 const { addSalePayments, listSales, salesKpis, deleteDraftAction } = await import("../src/lib/services/sales");
-const { nextToken } = await import("../src/lib/services/kitchen");
+const { nextToken, confirmLineQuantity } = await import("../src/lib/services/kitchen");
+const { getOrderKitchenLinesAction } = await import("../src/lib/services/kitchen-actions");
 
 const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;
 const run = url ? describe : describe.skip;
@@ -117,6 +118,19 @@ run("orders on the POS", () => {
     await settings({ button: "beside" });
     const { id } = ok<{ id: number }>(await order(weighed));
     expect(await one(id)).toMatchObject({ toWeigh: true, kitchenStatus: "sent" });
+  }));
+
+  // the product's "Station enters the actual quantity" is off here (the default outside the product form)
+  it("WEIGH takes the weight of an item sold by weight; the station still follows the product's tick", { timeout: 40000 }, () => shop(async ({ tx, weighed, settings, order, one }) => {
+    await settings({ button: "beside" });
+    const { id } = ok<{ id: number }>(await order(weighed));
+    const r = await getOrderKitchenLinesAction(id);
+    expect(r).toMatchObject({ ok: true, lines: [{ qtyEditable: true }] });
+    const weigh = (from: "station" | "counter") => confirmLineQuantity(tx, { ticketLineId: r.lines[0]!.id, actualQty: "1.25", actor: "t", confirmedFrom: from, thenStatus: "ready", businessId: (h.session as Session).business!.id, allowOutsideTolerance: true });
+    await expect(weigh("station")).rejects.toThrow(/can't be changed in the kitchen/);
+    await weigh("counter");
+    const o = (await one(id))!;
+    expect(o).toMatchObject({ toWeigh: false, kitchenStatus: "ready" }); expect(Number(o.grandTotal)).toBe(125);
   }));
 });
 

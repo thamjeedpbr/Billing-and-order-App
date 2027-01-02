@@ -227,6 +227,9 @@ export async function rollUpTicketStatus(tx: Tx, ticketId: number): Promise<void
 }
 
 /** Kitchen may no longer change the lines: the customer already has (part of) an invoice for this document. */
+/** Sold by weight, or in kg / litres (`p` = products, `u` = the line's unit): the POS asks for its weight. */
+export const BY_WEIGHT = sql`(p.sold_by_weight or lower(trim(coalesce(u.short_name, ''))) in ('kg', 'kgs', 'g', 'gm', 'gms', 'l', 'ltr', 'litre', 'liter'))`;
+
 const linesLocked = (status: string, type: string) => status === 'invoiced' || status === 'partially_invoiced' || (type === 'sale' && status === 'final');
 
 /**
@@ -287,12 +290,14 @@ export async function confirmLineQuantity(tx: Tx, opts: {
   const [t] = await tx.execute<{ ticket_id: number; document_line_id: number; document_id: number; order_status: string; order_type: string; ordered: string; current: string; editable: boolean; tolerance: string | null; product: string }>(sql`
     select tl.ticket_id, tl.document_line_id, kt.document_id, d.status as order_status, d.type as order_type,
            coalesce(dl.ordered_quantity, dl.quantity) as ordered, dl.quantity as current,
-           p.qty_editable_in_kitchen as editable, p.kitchen_qty_tolerance_percent as tolerance, p.name as product
+           -- the counter's WEIGH always takes the weight of an item sold by weight; the product's tick is about the station
+           (p.qty_editable_in_kitchen or (${opts.confirmedFrom === 'counter'}::boolean and ${BY_WEIGHT})) as editable, p.kitchen_qty_tolerance_percent as tolerance, p.name as product
     from kitchen_ticket_lines tl
     join kitchen_tickets kt on kt.id = tl.ticket_id
     join documents d on d.id = kt.document_id
     join document_lines dl on dl.id = tl.document_line_id
     join products p on p.id = dl.product_id
+    left join units u on u.id = coalesce(dl.unit_id, p.unit_id)
     where tl.id = ${opts.ticketLineId} and kt.business_id = ${opts.businessId}
       and tl.status not in ('voided','moved','served')
   `);

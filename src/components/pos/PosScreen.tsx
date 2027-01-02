@@ -1,4 +1,5 @@
 "use client";
+import { isOldVersion, OLD_VERSION } from "@/lib/old-version";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PointsTag } from "@/components/loyalty/PointsTag";
 import { useRouter } from "next/navigation";
@@ -251,7 +252,7 @@ export function PosScreen({
     setBusy(true);
     setPayError(null);
     try { await fn(); }
-    catch (e) { console.error(e); fail(tr(OFFLINE)); }
+    catch (e) { console.error(e); fail(tr(isOldVersion(e) ? OLD_VERSION : OFFLINE)); }
     finally { setBusy(false); }
   };
   /** "Bills need an open register" is on and this cashier has none: said before the pay sheet, not after it. */

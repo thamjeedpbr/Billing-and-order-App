@@ -10,6 +10,7 @@ import { AppError } from "@/lib/errors";
 import { liveTopic, notifyLocation } from "@/lib/live";
 import { tenantScopeKey } from "@/lib/db/tenant";
 import {
+  BY_WEIGHT,
   getKdsTickets,
   updateLineStatus,
   confirmLineQuantity,
@@ -179,7 +180,7 @@ export async function getOrderKitchenLinesAction(documentId: number) {
   }>(sql`
     select ktl.id, dl.quantity, coalesce(dl.ordered_quantity, dl.quantity) as ordered, ktl.confirmed_qty, ktl.status,
            p.name as product_name, v.name as variation_name, coalesce(u.short_name, '') as unit_name, (dl.line_total / nullif(dl.quantity, 0))::text as rate, dl.kitchen_note,
-           p.qty_editable_in_kitchen, ks.name as station_name, ks.has_display,
+           (p.qty_editable_in_kitchen or ${BY_WEIGHT}) as qty_editable_in_kitchen, ks.name as station_name, ks.has_display,
            (d.status in ('invoiced', 'partially_invoiced') or (d.type = 'sale' and d.status = 'final')) as locked
     from kitchen_ticket_lines ktl
     join kitchen_tickets kt on kt.id = ktl.ticket_id

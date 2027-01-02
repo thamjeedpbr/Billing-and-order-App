@@ -86,7 +86,7 @@ Scope here is **only** the order → kitchen → ready → served loop with auto
   button (`simple/SimpleWeighSheet.tsx`) — one row per item, keypad + kg chips, **✓ CONFIRM** per item
   (`confirmLineQtyAction` from the counter, needs `kitchen.confirm_from_counter`, Cashier role has it), then
   **✓ READY — COLLECT** opens the usual collect sheet. Orders at a screen station get WEIGH beside COLLECT (the cutter
-  calls the weight out). Items that can't be re-weighed just get ✓ READY; billed items confirm as they are. Printer-only
+  calls the weight out). An item sold by weight (or in kg / litres) can always be weighed here, whatever its *Station enters the actual quantity* tick says; other items without the tick just get ✓ READY; billed items confirm as they are. Printer-only
   stations are left off `/kds` and listed as "No screen" on Kitchen → Display screens.
 - **Bluetooth printers (2026-11-19):** Settings › Printers › Connection type **Bluetooth** — a 58 / 80 mm thermal printer
   paired with a tablet or PC; **that device prints it**. On it (Android app, or the Windows app), Settings › Printers ›

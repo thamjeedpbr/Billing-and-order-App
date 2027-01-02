@@ -13,7 +13,7 @@ import { isBilled } from "@/lib/orders";
 import { isDesktop } from "@/lib/runtime";
 import { liveTopic, notifyLocation } from "@/lib/live";
 import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDocument, storedPriceMode, taxContextFor, type LineInput, refreshPaid } from "./documents";
-import { nextToken, sendToKitchen, voidOrderTickets, forceCompleteKitchen, rollUpKitchenStatus } from "./kitchen";
+import { BY_WEIGHT, nextToken, sendToKitchen, voidOrderTickets, forceCompleteKitchen, rollUpKitchenStatus } from "./kitchen";
 import { openRegisterFor } from "./register";
 import { mergeSalesTx } from "./sale-merge-post";
 import { issueOrderAdvanceTx } from "./advance-post";
@@ -246,7 +246,7 @@ function itemToWeigh(orderId: SQL) {
   return sql`exists (select 1 from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id join document_lines dl on dl.id = tl.document_line_id
     join products p on p.id = dl.product_id left join units u on u.id = coalesce(dl.unit_id, p.unit_id)
     where kt.document_id = ${orderId} and tl.status in ('sent', 'preparing') and tl.confirmed_qty is null
-      and (p.sold_by_weight or lower(trim(coalesce(u.short_name, ''))) in ('kg', 'kgs', 'g', 'gm', 'gms', 'l', 'ltr', 'litre', 'liter')))`;
+      and ${BY_WEIGHT})`;
 }
 async function hasItemToWeigh(tx: Parameters<typeof rollUpKitchenStatus>[0], orderId: number): Promise<boolean> {
   const [r] = await tx.execute<{ x: boolean }>(sql`select ${itemToWeigh(sql`${orderId}::bigint`)} as x`);

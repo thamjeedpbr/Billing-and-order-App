@@ -299,7 +299,7 @@ export function SimplePos({
     >
       {label}
       {badge != null && badge > 0 && (
-        <span className={`rounded-full px-2.5 py-0.5 text-[14px] font-black ${tab === t ? "bg-white text-brand" : t === "orders" && readyCount > 0 ? "animate-pulse bg-accent text-white" : "bg-line-soft text-ink"}`}>{badge}</span>
+        <span className={`rounded-full px-2.5 py-0.5 text-[14px] font-black max-sm:absolute max-sm:right-1 max-sm:top-1 max-sm:px-1.5 max-sm:py-0 max-sm:text-[12px] ${tab === t ? "bg-white text-brand" : t === "orders" && readyCount > 0 ? "animate-pulse bg-accent text-white" : "bg-line-soft text-ink"}`}>{badge}</span>
       )}
     </button>
   );

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { confirmLineQtyAction, getOrderKitchenLinesAction } from "@/lib/services/kitchen-actions";
 import { useT } from "@/lib/i18n";
+import { isOldVersion, OLD_VERSION } from "@/lib/old-version";
 import { Sheet } from "../Sheet";
 import type { Pending } from "../types";
 
@@ -26,19 +27,26 @@ export function SimpleWeighSheet({ order, onClose, onAllDone }: { order: Order; 
   const [picked, setPicked] = useState<KLine | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [old, setOld] = useState(false); // the app was updated under this screen: only a reload helps
 
   const apply = useCallback((r: Awaited<ReturnType<typeof getOrderKitchenLinesAction>>) => {
     if (!r.ok) { setError(r.error); setLines([]); return; }
     setLines(r.lines);
   }, []);
-  /** Reload after a confirm (an event handler, so awaiting here is fine). */
-  const load = useCallback(async () => apply(await getOrderKitchenLinesAction(order.id)), [apply, order.id]);
+  const lost = useCallback((e: unknown) => {
+    console.error(e);
+    const o = isOldVersion(e);
+    setOld(o); setError(o ? OLD_VERSION : "Could not reach the server. Check the connection and try again.");
+    setLines((l) => l ?? []);
+  }, []);
+  /** Reload after a confirm, or on Try again (an event handler, so awaiting here is fine). */
+  const load = async () => { setError(null); setBusy(true); try { apply(await getOrderKitchenLinesAction(order.id)); } catch (e) { lost(e); } finally { setBusy(false); } };
   // First load: state is set in the promise callback, never synchronously in the effect; a closed sheet ignores a late answer.
   useEffect(() => {
     let live = true;
-    getOrderKitchenLinesAction(order.id).then((r) => { if (live) apply(r); }, () => { if (live) apply({ ok: false, error: "Could not load the items", lines: [] }); });
+    getOrderKitchenLinesAction(order.id).then((r) => { if (live) apply(r); }, (e) => { if (live) lost(e); });
     return () => { live = false; };
-  }, [apply, order.id]);
+  }, [apply, lost, order.id]);
 
   const open = (l: KLine) => { setPicked(l); setText(tidy(l.confirmedQty ?? l.ordered)); setError(null); };
   const weighed = picked ? WEIGHT_UNIT.test(picked.unit.trim()) : false;
@@ -52,9 +60,10 @@ export function SimpleWeighSheet({ order, onClose, onAllDone }: { order: Order; 
   };
   const confirm = async (l: KLine, qty: string) => {
     setBusy(true); setError(null);
-    const r = await confirmLineQtyAction({ ticketLineId: l.id, actualQty: qty, reason: "Counter confirmation", confirmedFrom: "counter" });
-    setBusy(false);
-    if (!r.ok) { setError(r.error); return; }
+    try {
+      const r = await confirmLineQtyAction({ ticketLineId: l.id, actualQty: qty, reason: "Counter confirmation", confirmedFrom: "counter" });
+      if (!r.ok) { setError(r.error); return; }
+    } catch (e) { lost(e); return; } finally { setBusy(false); }
     setPicked(null);
     await load();
   };
@@ -62,6 +71,8 @@ export function SimpleWeighSheet({ order, onClose, onAllDone }: { order: Order; 
   const pending = (lines ?? []).filter((l) => !lineDone(l));
   const allDone = lines != null && lines.length > 0 && pending.length === 0;
   const noScreen = (lines ?? []).some((l) => !l.hasDisplay);
+
+  const reload = old && <button type="button" onClick={() => window.location.reload()} className="mt-3 h-14 w-full rounded-xl bg-brand text-[18px] font-bold text-white active:scale-[.98]">{t("Reload")}</button>;
 
   return (
     <Sheet title={`${t("Weigh")} · #${order.tokenNo ?? order.id}`} onClose={onClose} width="w-[560px]" zIndex="z-[160]">
@@ -92,7 +103,8 @@ export function SimpleWeighSheet({ order, onClose, onAllDone }: { order: Order; 
               </div>
             </>
           )}
-          {error && <p className="mt-3 rounded-xl bg-stop-soft p-3 text-[15px] font-semibold text-stop">{error}</p>}
+          {error && <p className="mt-3 rounded-xl bg-stop-soft p-3 text-[15px] font-semibold text-stop">{t(error)}</p>}
+          {reload}
           <div className="mt-4 grid grid-cols-3 gap-2">
             <button type="button" disabled={busy} onClick={() => { setPicked(null); setError(null); }} className="h-16 rounded-xl border-2 border-line bg-white text-[17px] font-bold active:scale-95">‹ {t("Back")}</button>
             <button type="button" disabled={busy || !(Number(text) > 0)} onClick={() => void confirm(picked, picked.qtyEditable && !picked.locked ? text : tidy(picked.quantity))}
@@ -107,7 +119,8 @@ export function SimpleWeighSheet({ order, onClose, onAllDone }: { order: Order; 
             {noScreen ? t("This kitchen has no screen: type the weight written on the slip.") : t("Tap an item and type the weight.")}
           </p>
           {lines == null && <p className="py-8 text-center text-[16px] text-ink-soft">{t("Loading…")}</p>}
-          {lines != null && lines.length === 0 && <p className="py-8 text-center text-[16px] text-ink-soft">{error ?? t("Nothing to weigh on this order")}</p>}
+          {lines != null && lines.length === 0 && <p className="py-8 text-center text-[16px] text-ink-soft">{t(error ?? "Nothing to weigh on this order")}</p>}
+          {error && !old && lines?.length === 0 && <button type="button" disabled={busy} onClick={() => void load()} className="mb-2 h-14 w-full rounded-xl border-2 border-brand bg-white text-[18px] font-bold text-brand active:scale-[.98] disabled:opacity-40">{t("Try again")}</button>}
           <div className="grid gap-2">
             {(lines ?? []).map((l) => {
               const done = lineDone(l);
@@ -127,7 +140,8 @@ export function SimpleWeighSheet({ order, onClose, onAllDone }: { order: Order; 
               );
             })}
           </div>
-          {error && lines != null && lines.length > 0 && <p className="mt-3 rounded-xl bg-stop-soft p-3 text-[15px] font-semibold text-stop">{error}</p>}
+          {error && lines != null && lines.length > 0 && <p className="mt-3 rounded-xl bg-stop-soft p-3 text-[15px] font-semibold text-stop">{t(error)}</p>}
+          {reload}
           <div className="mt-4 grid grid-cols-2 gap-3">
             <button type="button" onClick={onClose} className="h-16 rounded-2xl border-2 border-line bg-white text-[17px] font-bold active:scale-95">{t("Close")}</button>
             <button type="button" disabled={!allDone || busy} onClick={() => onAllDone(order)} className="h-16 rounded-2xl bg-accent text-[18px] font-black text-white active:scale-[.98] disabled:opacity-40">{t("✓ READY — COLLECT")}</button>
