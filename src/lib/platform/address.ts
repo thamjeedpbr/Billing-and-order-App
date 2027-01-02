@@ -4,7 +4,9 @@
  */
 export const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
 /** Names of ours on the base domain: never a company's. Add a name here when another app gets an address on it. */
-export const RESERVED_SUBDOMAINS: ReadonlySet<string> = new Set(["www", "erp", "app", "admin", "api", "mail", "downloads", "static", "shop", "clinic", "clinic-dev", "backend"]);
+export const RESERVED_SUBDOMAINS: ReadonlySet<string> = new Set(["www", "erp", "app", "admin", "api", "mail", "downloads", "static",
+  // in use on quikpair.com (its Cloudflare DNS list, 2027-01-02)
+  "shop", "clinic", "clinic-dev", "backend", "ahlan", "al-hikmah", "ecom", "grob", "hikma", "kdeals", "kpb", "learn", "meet", "quiz", "service", "supply", "test", "test22"]);
 
 /** What is wrong with a subdomain, or null. */
 export function subdomainProblem(name: string): string | null {
