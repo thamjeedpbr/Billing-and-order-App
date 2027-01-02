@@ -842,6 +842,11 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Migration **0121** (`repair_warranty_claims`). No new permission (`repair.reopen`; removing `repair.edit_warranty`). A shop PC downloads the claims once after its update (`REFRESH` 13). **The website first, then the desktop release.**
 - Tests: `tests/repair-warranty.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy; not yet on live.
 
+## QR menu: sign in, your orders, special prices — 2027-01-01 — docs/41 §6a
+- A guest can sign in with a name and a phone number (not checked by a code). The browser remembers them, the customer is found or made, and every order goes on that customer as an order of its own.
+- Your account in the header: the orders placed from that browser, and Sign out. A customer's price group counts on the menu and the order, marked "Special price for you".
+- No migration, no new permission. Tests: `tests/qr-menu-orders.test.ts`. Tried on a local copy at phone size; not yet on live or a real phone.
+
 ## AI connector: warranty claims — 2027-01-01 — docs/26
 - `repairs.claim_warranty` records a claim, with the filled-in form; `how_to` has the steps. Removing a claim stays in the app.
 - No migration, no new permission (`repair.reopen`). Tests: `tests/mcp-review.test.ts`, `tests/mcp.test.ts`. Not yet tried inside a real chat app.

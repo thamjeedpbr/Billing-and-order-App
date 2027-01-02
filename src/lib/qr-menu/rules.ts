@@ -117,7 +117,7 @@ export function qrMenuSettings(settings: Record<string, unknown> | null | undefi
 // ── The menu ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** One thing a guest can choose of a product: the product itself, or Half / Full. */
-export type MenuChoice = { id: number; name: string; price: string; soldOut: boolean };
+export type MenuChoice = { id: number; name: string; price: string; soldOut: boolean; /** the signed-in customer's price group makes it cheaper */ special?: boolean };
 export type MenuItem = { id: number; name: string; description: string; image: string | null; categoryId: number; popular: boolean; soldOut: boolean; choices: MenuChoice[] };
 export type MenuSlide = { id: number; kind: "slide" | "banner"; image: string | null; title: string; subtitle: string; link: { type: "category" | "product"; id: number } | null };
 /** All a guest's phone is given. Nothing hidden may ever be in here. */
@@ -161,6 +161,11 @@ export function guestMenu(a: { settings: QrMenuSettings; shop: string; sym: stri
     sections: a.settings.sections.filter((x) => x.on), categories, items,
     slides: a.slides.filter((x) => slideLive(x, a.today)).map(({ id, kind, image, title, subtitle, link }) => ({ id, kind, image, title, subtitle, link: opens(link) })), design: a.design, ordering: a.settings.order.on,
   };
+}
+
+/** The menu at a customer's price group: its price in place of the usual one. Items without one keep theirs. */
+export function withGroupPrices(menu: GuestMenuData, own: ReadonlyMap<number, string>): GuestMenuData {
+  return { ...menu, items: menu.items.map((i) => ({ ...i, choices: i.choices.map((c) => { const p = own.get(c.id); return p === undefined ? c : { ...c, price: p, special: new Decimal(p).lt(c.price) }; }) })) };
 }
 
 /** The lowest price of a product's choices, and whether others cost more ("from ₹180"). */

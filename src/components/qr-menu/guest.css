@@ -18,6 +18,10 @@
 .qm-shop { display: block; font-size: 18px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .qm-tagline { display: block; font-size: 14px; opacity: .88; }
 .qm-table { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--qm-on-header); color: var(--qm-header); border-radius: 9px; padding: 5px 10px; font-weight: 700; }
+/* signing in, and once signed in the first letter of their name */
+.qm-me { flex: none; min-width: 44px; min-height: 44px; font-weight: 600; color: var(--qm-on-header); }
+.qm-me span { display: grid; place-items: center; width: 38px; height: 38px; margin: 0 auto; border: 2px solid currentColor; border-radius: 50%; }
+.qm .qm-me:focus-visible { outline-color: var(--qm-on-header); }
 
 .qm-cats { flex: none; display: flex; overflow-x: auto; scrollbar-width: none; background: var(--qm-card); border-bottom: 1px solid var(--qm-line); }
 .qm-cats::-webkit-scrollbar, .qm-slider::-webkit-scrollbar { display: none; }
@@ -63,6 +67,7 @@
 .qm-itemfoot { margin-top: auto; padding-top: 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .qm-price { display: block; font-weight: 700; font-variant-numeric: tabular-nums; }
 .qm-add { min-height: 40px; min-width: 62px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--qm-button); background: var(--qm-card); color: color-mix(in srgb, var(--qm-button) 80%, var(--qm-text)); font-weight: 600; }
+.qm-special { display: block; font-size: 13px; font-style: normal; font-weight: 600; line-height: 1.25; color: color-mix(in srgb, var(--qm-button) 80%, var(--qm-text)); }
 .qm-soldout { font-size: 14px; color: var(--qm-soft-text); }
 .qm-item.is-soldout .qm-photo { opacity: .5; }
 .qm-grid.is-list .qm-item { flex-direction: row; }
@@ -144,6 +149,14 @@
 .qm-otherhead { margin: 22px 0 4px; font-size: 16px; font-weight: 600; }
 .qm-other { display: flex; width: 100%; justify-content: space-between; gap: 12px; min-height: 48px; align-items: center; text-align: left; border-bottom: 1px solid var(--qm-line); }
 .qm-other b { font-weight: 600; }
+.qm-who { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding: 8px 14px; border: 1px solid var(--qm-line); border-radius: 12px; }
+.qm-who > span { min-width: 0; overflow-wrap: anywhere; }
+.qm-who b { display: block; font-weight: 600; }
+.qm-who button { flex: none; }
+.qm-past { display: block; width: 100%; padding: 12px 0; text-align: left; border-bottom: 1px solid var(--qm-line); }
+.qm-past > span { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+.qm-past b { font-weight: 600; }
+.qm-past > .qm-pastitems { display: block; color: var(--qm-soft-text); overflow-wrap: anywhere; }
 
 /* Sheets and messages: ours, never styled by a design */
 .qm-shade { position: absolute; inset: 0; z-index: 20; width: 100%; background: rgba(12, 18, 30, .5); }

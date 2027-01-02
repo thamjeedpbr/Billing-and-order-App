@@ -9,10 +9,13 @@ import { planModules } from "@/lib/platform/subscription";
 import { storeSettings } from "@/lib/store/rules";
 import { businessStanding, StoreApiError } from "@/lib/store/api";
 import { businessClosed } from "@/lib/errors";
-import { guestMenu, qrMenuSettings, type GuestMenuData, type QrMenuSettings } from "@/lib/qr-menu/rules";
+import { guestMenu, qrMenuSettings, withGroupPrices, type GuestMenuData, type QrMenuSettings } from "@/lib/qr-menu/rules";
 import { payments, type QrOrderSettings, type QrPayment } from "@/lib/qr-menu/order";
 import { shopOpen } from "@/lib/order-alerts";
-import { arrangedMenu } from "./qr-menu";
+import type { Me } from "@/lib/qr-menu/me";
+import { matchCustomer } from "@/lib/store/customers";
+import { businessCountry } from "@/lib/countries";
+import { arrangedMenu, groupPricesOf } from "./qr-menu";
 import { paymentAccountOf } from "./online-pay";
 
 /**
@@ -20,7 +23,7 @@ import { paymentAccountOf } from "./online-pay";
  * address (what an installed menu opens). Only what `guestMenu()` lets through leaves the server.
  */
 export type GuestPage =
-  | { kind: "menu"; businessId: number; token: string; table: string | null; install: boolean; menu: GuestMenuData; order: OrderAsk | null }
+  | { kind: "menu"; businessId: number; token: string; table: string | null; install: boolean; menu: GuestMenuData; order: OrderAsk | null; /** signed in on this browser (docs/41 §6a) */ me: Me | null; tz: string }
   /** the code is real but nothing is to be shown: this table is off, or the shop's menu is */
   | { kind: "closed"; shop: string | null; why: "table" | "shop" };
 
@@ -67,16 +70,25 @@ const askOf = async (p: Place): Promise<OrderAsk | null> => {
   return ways.length ? { name: o.name, phone: o.phone, cancel: o.cancel, payments: ways, closed: closedNow(p), round: (p.all.pos as { round_to_whole?: unknown } | undefined)?.round_to_whole === true, test: o.online === "test", push: o.notify ? (await (await import("./push")).pushKeys())?.publicKey ?? null : null, offers: o.notify && o.offers } : null;
 };
 
-export const guestPage = requestCache(async (token: string): Promise<GuestPage | null> => {
+/** The price group's prices of a signed-in guest. */
+async function pricesFor(bid: number, me: Me) {
+  const db = await getDb(), [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, bid));
+  const c = await matchCustomer(db, bid, me.phone, businessCountry(b!).dialCode, false);
+  return c && c !== "blocked" ? (await groupPricesOf(db, bid, c.id))?.prices ?? null : null;
+}
+
+/** `who`: what this browser's cookie says; not used while the shop takes no orders or asks no phone number. */
+export async function guestPage(token: string, who: Me | null = null): Promise<GuestPage | null> {
   const r = await open(token, async (bid): Promise<GuestPage | "off" | null> => {
     const p = await placeOf(bid, token);
     if (!p || p === "off") return p;
     if (p.table && !p.table.enabled) return { kind: "closed", shop: p.settings.shopName || p.shop, why: "table" };
     const a = await arrangedMenu(bid);
-    return { kind: "menu", businessId: bid, token, table: p.table?.name ?? null, install: a.settings.install, menu: guestMenu({ ...a, design: a.design?.clean ?? null }), order: await askOf(p) };
+    const order = await askOf(p), me = order && order.phone !== "off" ? who : null, own = me && await pricesFor(bid, me), menu = guestMenu({ ...a, design: a.design?.clean ?? null });
+    return { kind: "menu", businessId: bid, token, table: p.table?.name ?? null, install: a.settings.install, menu: own ? withGroupPrices(menu, own) : menu, order, me, tz: p.tz };
   });
   return r === "off" ? { kind: "closed", shop: null, why: "shop" } : r;
-});
+}
 
 /** The shop behind a token, for its manifest and icon. */
 export const guestShop = requestCache(async (token: string) => {

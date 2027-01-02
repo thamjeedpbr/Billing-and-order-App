@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import { z } from "zod";
 import type { GuestMenuData } from "./rules";
 
@@ -74,16 +75,21 @@ export const orderStepSchema = z.discriminatedUnion("do", [
 ]);
 export type OrderStep = z.infer<typeof orderStepSchema>;
 
-/** Ordered lines against the menu as guests see it now: only what is shown, on and at the same price passes. */
-export function matchLines(menu: Pick<GuestMenuData, "items">, lines: PlaceInput["lines"]): { ok: true; lines: Array<{ id: number; qty: number; note: string; price: string }> } | { ok: false; message: string } {
+/**
+ * Ordered lines against the menu as guests see it now: only what is shown, on and at the same price passes. `own`: the
+ * customer's price group. Both prices pass, as a guest may give their number only in the cart; they pay the group's,
+ * unless it is more than the one they were shown.
+ */
+export function matchLines(menu: Pick<GuestMenuData, "items">, lines: PlaceInput["lines"], own?: ReadonlyMap<number, string>): { ok: true; lines: Array<{ id: number; qty: number; note: string; price: string }> } | { ok: false; message: string } {
   const byId = new Map(menu.items.flatMap((i) => i.choices.map((c) => [c.id, { c, name: i.choices.length > 1 ? `${i.name} (${c.name})` : i.name }] as const)));
   const out = [];
   for (const l of lines) {
     const x = byId.get(l.id);
     if (!x) return { ok: false, message: "An item in your order is no longer on the menu." };
     if (x.c.soldOut) return { ok: false, message: `${x.name} is sold out.` };
-    if (Number(x.c.price) !== Number(l.price)) return { ok: false, message: `The price of ${x.name} has changed.` };
-    out.push({ id: l.id, qty: l.qty, note: l.note, price: x.c.price });
+    const special = own?.get(l.id), sawSpecial = special !== undefined && Number(special) === Number(l.price);
+    if (!sawSpecial && Number(x.c.price) !== Number(l.price)) return { ok: false, message: `The price of ${x.name} has changed.` };
+    out.push({ id: l.id, qty: l.qty, note: l.note, price: special !== undefined && (sawSpecial || new Decimal(special).lt(x.c.price)) ? special : x.c.price });
   }
   return { ok: true, lines: out };
 }
@@ -111,6 +117,8 @@ export type GuestOrder = {
   online: { state: "due" | "paid" | "returning"; test: boolean; instead: Array<"later" | "cash"> } | null;
   items: Array<{ name: string; qty: string; note: string | null; total: string }>; total: string;
 };
+/** One of a signed-in guest's earlier orders, in their list. */
+export type PastOrder = { id: string; number: string | null; placedAt: string; total: string; stage: GuestStage; /** "2 × Tea, 1 × Biryani - Half" */ items: string };
 /** "in about 12 minutes"; null = no time was given, or it has passed. */
 export function readyIn(readyAt: string | null, nowMs: number): string | null {
   if (!readyAt) return null;
