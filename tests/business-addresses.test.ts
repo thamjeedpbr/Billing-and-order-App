@@ -16,7 +16,7 @@ describe("address rules", () => {
     expect(cleanDomain("erp.other.com", { appUrl: "https://erp.other.com" })).toHaveProperty("problem");
   });
   it("keeps our own names from companies", () => {
-    for (const n of ["shop", "clinic", "backend", "erp"]) expect(subdomainProblem(n)).toMatch(/used by Quikpair/);
+    for (const n of ["shop", "clinic", "backend", "erp", "learn", "al-hikmah", "ecom", "test22"]) expect(subdomainProblem(n)).toMatch(/used by Quikpair/);
     expect(subdomainProblem("rahmanstores")).toBeNull();
     expect(subdomainProblem("-x")).not.toBeNull();
   });
