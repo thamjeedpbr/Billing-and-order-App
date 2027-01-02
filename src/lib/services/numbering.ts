@@ -119,6 +119,16 @@ export async function nextNumber(tx: Db, opts: { businessId: number; locationId?
   return formatNumber(seq, local, fyStart, n);
 }
 
+/**
+ * Holds a document type's numbers until the transaction ends, without taking one: for work that must lock stock before it
+ * knows whether it needs a number. Everything else takes its number first and then the stock; the other way round,
+ * two of them at once can wait for each other for ever.
+ */
+export async function holdNumbers(tx: Db, opts: { businessId: number; locationId: number | null; docType: string }) {
+  await tx.execute(sql`select id from number_sequences where business_id = ${opts.businessId} and doc_type = ${opts.docType}
+    and (location_id = ${opts.locationId} or location_id is null) order by location_id nulls last, is_default desc limit 1 for update`);
+}
+
 type Local = ReturnType<typeof localParts>;
 function periodOf(local: Local, fyStart: number) {
   const yyyy = String(local.year); const yy = yyyy.slice(2);

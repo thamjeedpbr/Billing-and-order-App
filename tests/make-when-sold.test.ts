@@ -17,7 +17,7 @@ import { cancelProduction, getRecipe, listProductions, saveProduction, saveRecip
  * modules/manufacturing.md § Made when sold: a bill that sells more of a made product than is in stock takes the
  * ingredients out itself, and cancelling or editing it puts them back. Real actions, one transaction, rolled back.
  */
-const h = vi.hoisted(() => ({ tx: null as unknown, session: null as unknown }));
+const h = vi.hoisted(() => ({ tx: null as unknown, session: null as unknown, log: [] as string[] }));
 vi.mock("@/lib/db/client", async (orig) => ({ ...(await orig<typeof import("../src/lib/db/client")>()), getDb: async () => h.tx }));
 vi.mock("@/lib/auth/session", async (orig) => {
   const m = await orig<typeof import("../src/lib/auth/session")>();
@@ -38,7 +38,7 @@ function ok<T>(r: R<T>): T { if (!r.ok) throw new Error(`action failed: ${r.erro
 
 async function inRollback(fn: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>) {
   const client = postgres(url!, { prepare: false, max: 1 });
-  const db = drizzle(client, { schema, casing: "snake_case" });
+  const db = drizzle(client, { schema, casing: "snake_case", logger: { logQuery: (q, p) => { h.log.push(`${q} -- ${JSON.stringify(p)}`); } } });
   try { await db.transaction(async (tx: Tx) => { h.tx = tx; await fn(await fixture(tx)); throw ROLLBACK; }).catch((e) => { if (e !== ROLLBACK) throw e; }); }
   finally { h.tx = null; h.session = null; await client.end(); }
 }
@@ -213,6 +213,22 @@ run("recipe items made when sold", () => {
     await cancelSaleTx(f.tx, f.session(), a.id, null);
     expect([await f.level(rice.variationId), await f.level(dish.variationId)]).toEqual([10, 0]);
     expect(await f.worth(rice.variationId, dish.variationId)).toBe(400);
+  }));
+
+  it("takes the batch number before it locks stock, like a batch someone enters (no deadlock between the two)", { timeout: 60000 }, () => inRollback(async (f) => {
+    const { dish } = await biryani(f); f.setSession(ON);
+    const who = { contactId: await f.contact() };
+    await f.sell(dish.variationId, 1, 200, who); // the series exists from here on
+    const order = async (go: () => Promise<unknown>) => {
+      h.log.length = 0; await go();
+      return [h.log.findIndex((q) => /from number_sequences[\s\S]*for update/.test(q) && q.includes('"production"')), h.log.findIndex((q) => /from stock_levels[\s\S]*for update/.test(q))] as const;
+    };
+    const sold = { id: 0 };
+    for (const go of [async () => { sold.id = (await f.sell(dish.variationId, 2, 200, who)).id; }, () => f.sell(dish.variationId, 3, 200, { ...who, id: sold.id })]) {
+      const [number, stock] = await order(go);
+      expect(number).toBeGreaterThan(-1);
+      expect(stock).toBeGreaterThan(number);
+    }
   }));
 
   it("sells a batch someone entered first", { timeout: 60000 }, () => inRollback(async (f) => {

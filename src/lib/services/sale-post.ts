@@ -9,7 +9,7 @@ import { editDaysOf, editWindowMessage, inEditWindow } from "@/lib/sale-rules";
 import { can, type Session } from "@/lib/auth/session";
 import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { issueStock, lotsForLine, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
-import { makeForSale, unmakeForSale } from "./make-when-sold";
+import { holdBatchNumbers, makeForSale, unmakeForSale } from "./make-when-sold";
 import { normaliseSerial, serialsField } from "@/lib/serials";
 import { openRegisterFor } from "./register";
 import { reversePaymentsTx } from "./payment-reverse";
@@ -934,6 +934,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   }
 
   // 1. stock back to the batches it came from (opposite movements; nothing deleted)
+  await holdBatchNumbers(tx, session, d.locationId!);
   await reverseDocumentStock(tx, d.id, { businessId: bid, createdBy: session.user.id });
   await unmakeForSale(tx, session, d.id, "Bill edited"); // what the new lines need is made again below
   // 2. the old lines move to a revision record, so the movements / allocations that reference them stay as they were

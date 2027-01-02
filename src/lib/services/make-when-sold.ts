@@ -6,7 +6,7 @@ import type { Session } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
 import { makesWhenSold } from "@/lib/make-when-sold";
 import { allocateBatchCost } from "./manufacturing-cost";
-import { nextNumber } from "./numbering";
+import { holdNumbers, nextNumber } from "./numbering";
 import { issueStock, lockPair, receiveStock, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
 
 /**
@@ -117,6 +117,11 @@ async function make(c: Ctx, r: Recipe, qty: Decimal, depth: number, path: number
   await tx.update(s.documents).set({ subtotal: s4(cost), grandTotal: s4(cost) }).where(eq(s.documents.id, doc!.id));
 }
 
+/** Batch numbers before any stock, the order saveProduction takes them in: a batch entered while a dish is billed must not deadlock. */
+export async function holdBatchNumbers(tx: Tx, session: Session, locationId: number) {
+  if (makesWhenSold(session.business!)) await holdNumbers(tx as never, { businessId: session.business!.id, locationId, docType: "production" });
+}
+
 /**
  * Before a bill's lines take their stock: `needs` = what they will take, per stock item. Returns the ingredients used
  * (variation → name). Nothing happens unless the business switched it on.
@@ -124,7 +129,10 @@ async function make(c: Ctx, r: Recipe, qty: Decimal, depth: number, path: number
 export async function makeForSale(tx: Tx, session: Session, sale: Ctx["sale"], needs: Map<number, Decimal>, allowNegative: boolean): Promise<Map<number, string>> {
   const used = new Map<number, string>(), b = session.business!;
   if (!needs.size || !makesWhenSold(b)) return used;
-  await cover({ tx, bid: b.id, userId: session.user.id, fyStartMonth: b.fyStartMonth ?? 4, sale, allowNegative, reserved: needs, used }, needs, 0, [], true);
+  const c: Ctx = { tx, bid: b.id, userId: session.user.id, fyStartMonth: b.fyStartMonth ?? 4, sale, allowNegative, reserved: needs, used };
+  if (!(await recipesFor(c, [...needs.keys()])).size) return used;
+  await holdBatchNumbers(tx, session, sale.locationId);
+  await cover(c, needs, 0, [], true);
   return used;
 }
 
