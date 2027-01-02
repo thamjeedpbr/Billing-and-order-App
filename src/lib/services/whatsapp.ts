@@ -14,6 +14,7 @@ import { WA_EVENTS, WA_EVENT_LABEL, waEventOn, waRecipient, whatsappSettings, ty
 import { logEvent } from "@/lib/db/log";
 import { plainSigns } from "@/lib/currency-signs";
 import { publicLinkOrigin } from "@/lib/public-origin";
+import { companyLinkOrigin } from "@/lib/company-origin";
 
 /**
  * WhatsApp Cloud API auto-messages (docs/25, docs/12). An event (job received, ready, …) enqueues one `whatsapp_send`
@@ -69,7 +70,7 @@ async function enqueueTx(tx: Tx, businessId: number, payload: WaPayload, key: st
 // the new riyal / dirham signs go as SAR / AED: the customer's phone may not draw them yet (lib/currency-signs.ts)
 const money = (biz: Biz, v: Decimal.Value) => plainSigns(`${biz.currencySymbol ?? ""}${new Decimal(v).toFixed(2)}`);
 const dateTime = (biz: Biz, d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: biz.timeZone || "Asia/Kolkata", day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }).format(d);
-const linkBase = (w: WhatsappSettings) => w.linkBase || (publicLinkOrigin() ?? "");
+const linkBase = async (w: WhatsappSettings, businessId: number) => w.linkBase || ((await companyLinkOrigin(businessId)) ?? "");
 
 /** Repair status → its auto event. Any other open status (diagnosing, back to received) uses the general update. */
 const REPAIR_STATUS_EVENT: Record<string, WaEvent> = {
@@ -104,7 +105,7 @@ export async function waRepairEvent(tx: Tx, biz: Biz, jobId: number, event: WaEv
   const to = waRecipient(j.mobile, businessCountry(biz), w.countryCode);
   if (!to) return false;
   const device = [j.brand, j.model].filter(Boolean).join(" ") || "device";
-  const link = `${linkBase(w)}/t/${j.token}`;
+  const link = `${await linkBase(w, biz.id)}/t/${j.token}`;
   const total = new Decimal(j.total ?? 0);
   const st = statusNow ?? j.status;
   const statusLabel = statusLabels(repairSettings(settings))[st] ?? st.replace(/_/g, " ");
@@ -160,7 +161,7 @@ export async function waRentalEvent(tx: Tx, biz: Biz, rentalId: number, event: W
   if (!r) return false;
   const to = waRecipient(r.mobile, businessCountry(biz), w.countryCode);
   if (!to) return false;
-  const link = `${linkBase(w)}/r/${r.r.publicToken}`;
+  const link = `${await linkBase(w, biz.id)}/r/${r.r.publicToken}`;
   let params: string[];
   if (event === "rental_quote") {
     const { totalsOf, linesOf, addonsOf } = await import("./rental");
@@ -271,7 +272,7 @@ export async function saveWhatsappSettings(tx: Tx, session: Session, input: WaSe
   const value = whatsappSettings({ whatsapp: { ...input, linkBase: linkBaseIn, accessToken: token } });
   if (value.enabled && !value.phoneNumberId) throw new AppError("Enter the phone number ID from Meta", "phoneNumberId");
   if (value.enabled && !value.accessToken) throw new AppError("Enter the access token", "accessToken");
-  if (value.enabled && !linkBase(value) && WA_EVENTS.some((e) => value.events[e].on && e !== "repair_delivered" && e !== "repair_cancelled")) throw new AppError("Enter the app's public address — the messages carry a link", "linkBase");
+  if (value.enabled && !(value.linkBase || publicLinkOrigin()) && WA_EVENTS.some((e) => value.events[e].on && e !== "repair_delivered" && e !== "repair_cancelled")) throw new AppError("Enter the app's public address — the messages carry a link", "linkBase");
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{whatsapp}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${bid}`);
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "whatsapp_settings",
     changes: { enabled: value.enabled, events: WA_EVENTS.filter((e) => value.events[e].on), tokenChanged: token !== cur.accessToken } });

@@ -1,0 +1,15 @@
+# /etc/systemd/system/billing-domains.service — companies' own web addresses (docs/45): nginx and certificates.
+# Root: it writes its own nginx file and runs certbot. Log: journalctl -u billing-domains -n 30
+[Unit]
+Description=Billing & Order App: companies' own web addresses
+After=network-online.target nginx.service billing@3101.service billing@3102.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/billing/billing.env
+# optional: CLOUDFLARE_API_TOKEN (Zone › DNS › Edit on the base domain only), root:root 0600
+EnvironmentFile=-/etc/billing/cloudflare.env
+ExecStart=/opt/billing-node/bin/node /usr/local/lib/billing/domains-runner.mjs
+TimeoutStartSec=1800
+PrivateTmp=yes
+ProtectHome=yes

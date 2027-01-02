@@ -31,7 +31,7 @@ import { CustomerRepairs } from "@/components/repairs/CustomerRepairs";
 import { CustomerRentals } from "@/components/rentals/CustomerRentals";
 import { ContactIdCard } from "@/components/rentals/ContactIdCard";
 import { contactIdOf } from "@/lib/services/rental-desk";
-import { publicLinkOrigin } from "@/lib/public-origin";
+import { companyLinkOrigin } from "@/lib/company-origin";
 import { linkToken } from "@/lib/db/tenant";
 import { LoyaltyTab } from "@/components/loyalty/LoyaltyTab";
 import { loyaltyBalance } from "@/lib/services/loyalty";
@@ -76,7 +76,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const now = new Date().getTime(); // server component: rendered once per request
   const overdue = oldest ? (now - new Date(oldest.docDate).getTime()) / 86400000 > overdueDays(c.payTermNumber, c.payTermUnit) : false;
   const creditUsed = c.creditLimit && Number(c.creditLimit) > 0 ? Math.min(100, Math.max(0, (closing / Number(c.creditLimit)) * 100)) : null;
-  const statementUrl = c.publicToken ? `${publicLinkOrigin() ?? ""}/s/${linkToken(c.businessId, c.publicToken)}` : null;
+  const statementUrl = c.publicToken ? `${(await companyLinkOrigin(c.businessId)) ?? ""}/s/${linkToken(c.businessId, c.publicToken)}` : null;
   // each tab lists everyone's documents / money of this contact: shown only with the matching "view all" key
   const seeDocs = can(session, side === "customer" ? "sale.view_all" : "purchase.view_all");
   const seeReturns = can(session, side === "customer" ? "sale.return.view" : "purchase.return.view");

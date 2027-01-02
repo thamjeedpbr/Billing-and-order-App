@@ -869,6 +869,13 @@
       "when": 1798794160146,
       "tag": "0123_odd_silk_fever",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1798873558078,
+      "tag": "0124_whole_yellowjacket",
+      "breakpoints": true
     }
   ]
 }

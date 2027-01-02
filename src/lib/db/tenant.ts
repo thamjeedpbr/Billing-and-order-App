@@ -8,11 +8,12 @@ import * as s from "./schema";
 import { open } from "./secret-box";
 import { SCHEMA_VERSION } from "./migrate";
 import { sign, verify } from "@/lib/auth/signing";
+import { maybeOwnDomain, RESERVED_SUBDOMAINS } from "@/lib/platform/address";
 
 /**
  * Which business's database a request works on (docs/20 §2), in this order:
  *   1. an explicit scope — withBusiness() (cron loops, public links that carry their business);
- *   2. the host — <subdomain>.<APP_BASE_DOMAIN>;
+ *   2. the host — <subdomain>.<APP_BASE_DOMAIN>, or the business's own domain (docs/45);
  *   3. the signed-in login, through the control database's directory;
  *   4. the signed business hint cookie `bo_b` (KDS / queue screens opened from a shared link, see proxy.ts) — after the
  *      login, so a hint left by another business's screen link never routes a staff member away from their own business.
@@ -52,24 +53,27 @@ export const tenantById = requestCache(async (businessId: number): Promise<Tenan
   return { businessId, kind: t.kind as Tenant["kind"], url, status: t.status, schemaVersion: t.schemaVersion };
 });
 
-const RESERVED = new Set(["www", "erp", "app", "admin", "api", "mail"]);
 /** `rahmanstores` of rahmanstores.quikpair.com (APP_BASE_DOMAIN=quikpair.com); null on the shared address. */
 export function subdomainOf(host: string | null | undefined): string | null {
   const base = process.env.APP_BASE_DOMAIN?.toLowerCase();
   const h = host?.toLowerCase().split(":")[0];
   if (!base || !h || !h.endsWith(`.${base}`)) return null;
   const sub = h.slice(0, -(base.length + 1));
-  return sub && !sub.includes(".") && !RESERVED.has(sub) ? sub : null;
+  return sub && !sub.includes(".") && !RESERVED_SUBDOMAINS.has(sub) ? sub : null;
 }
 
-/** The business a subdomain opens — null when the host is the shared address or unknown. */
+/** The business a subdomain or its own domain opens — null when the host is the shared address or unknown. */
 export const businessForHost = requestCache(async (): Promise<{ id: number; name: string; logoUrl: string | null } | null> => {
   let host: string | null = null;
   try { host = (await headers()).get("host"); } catch { return null; } // outside a request
   const sub = subdomainOf(host);
-  if (!sub) return null;
+  const own = sub || process.env.APP_RUNTIME === "desktop" ? null : maybeOwnDomain(host, { baseDomain: process.env.APP_BASE_DOMAIN, appUrl: process.env.APP_URL });
+  if (!sub && !own) return null;
   const db = await getControlDb();
-  const [b] = await db.select({ id: s.businesses.id, name: s.businesses.name, logoUrl: s.businesses.logoUrl }).from(s.businesses).where(eq(s.businesses.subdomain, sub));
+  const cols = { id: s.businesses.id, name: s.businesses.name, logoUrl: s.businesses.logoUrl };
+  const [b] = sub
+    ? await db.select(cols).from(s.businesses).where(eq(s.businesses.subdomain, sub))
+    : await db.select(cols).from(s.businesses).innerJoin(s.businessAddresses, eq(s.businessAddresses.businessId, s.businesses.id)).where(and(eq(s.businessAddresses.host, own!), eq(s.businessAddresses.kind, "domain")));
   return b ?? null;
 });
 

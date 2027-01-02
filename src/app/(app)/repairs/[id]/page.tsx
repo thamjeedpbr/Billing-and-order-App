@@ -33,7 +33,7 @@ import { billOwner } from "@/lib/services/reviews";
 import { issueNames } from "@/lib/services/repair-prices";
 import { transferBranches } from "@/lib/services/repair-transfer";
 import { itemFacts } from "@/lib/services/repair-items";
-import { publicLinkOrigin } from "@/lib/public-origin";
+import { companyLinkOrigin } from "@/lib/company-origin";
 
 /** One repair job (modules/repair.md §2): header, next moves, parts & labour, money, timeline. */
 const when = (v: string | Date | null) => (v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() }) : "—");
@@ -62,7 +62,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
   const fixes = v.bill?.status === "final" && !billAt ? Object.fromEntries(await fixablePayments(db, session, v.bill.id, "sale")) : {}; // Fix payment, per payment
   const settings = { ...repairSettings(session.business!.settings), issues };
   const L = statusLabels(settings);
-  const msg = { origin: publicLinkOrigin(), templates: settings.messages, labels: L, shop: shop?.name ?? session.business!.name, shopPhone: shop?.mobile ?? "", sym: session.business!.currencySymbol, auto: autoRepairPrompts(session.business!.settings),
+  const msg = { origin: await companyLinkOrigin(session.business!.id), templates: settings.messages, labels: L, shop: shop?.name ?? session.business!.name, shopPhone: shop?.mobile ?? "", sym: session.business!.currencySymbol, auto: autoRepairPrompts(session.business!.settings),
     batchDevices: v.batch.length ? [job, ...v.batch].map((b) => `${deviceName(b)} (${b.jobNo})`) : undefined };
   const sym = session.business!.currencySymbol;
   const open = isOpenStatus(job.status);

@@ -14,7 +14,7 @@ export const metadata = { title: "Table codes" };
 export default async function CodesPrint({ searchParams }: { searchParams: Promise<SPRec> }) {
   const session = await pageSession("qr_menu.view");
   const sp = await searchParams, id = num(sp, "id"), loc = num(sp, "loc");
-  const [all, [b], origin] = await Promise.all([listTables(session), (await getDb()).select({ name: s.businesses.name, settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, session.business!.id)), linkOrigin()]);
+  const [all, [b], origin] = await Promise.all([listTables(session), (await getDb()).select({ name: s.businesses.name, settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, session.business!.id)), linkOrigin(session.business!.id)]);
   const st = qrMenuSettings(b!.settings as Record<string, unknown> | null), shop = st.shopName || b!.name;
   const tables = all.filter((t) => t.token && (id ? t.id === id : !loc || t.locationId === loc));
   if (!tables.length) return <div className="mx-auto max-w-md rounded bg-white p-6 text-center text-[14px]">No codes to print. Add tables in QR menu › Tables & codes.</div>;

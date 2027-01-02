@@ -65,7 +65,7 @@ The business shows **"Setting up…"** until it's ready. If a step fails, nothin
   - The sign-in page shows its name and logo.
   - Only that business's logins work there.
 - `erp.quikpair.com` stays the shared address, where the login is looked up in the directory.
-- Later: a business's own custom domain, using the same mechanism.
+- A business's own domain uses the same mechanism (docs/45, which also covers DNS and certificates).
 
 **Still possible later:** a "create a database for me" button, using a separate database inside our own Supabase project or a new Supabase project, for customers who don't bring one.
 

@@ -1,5 +1,4 @@
 import { notFound } from "next/navigation";
-import { headers } from "next/headers";
 import Decimal from "decimal.js";
 import QRCode from "qrcode";
 import { pageSession } from "@/lib/auth/page-session";
@@ -18,7 +17,7 @@ import { itemFacts, itemTypeOf } from "@/lib/services/repair-items";
 import { deviceName } from "@/components/repairs/status";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
-import { publicLinkOrigin } from "@/lib/public-origin";
+import { linkOrigin } from "@/lib/link-origin";
 import { receiptPayments } from "@/lib/repair-receipt";
 
 /**
@@ -42,9 +41,8 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
   const b = session.business!; const sym = b.currencySymbol; const tz = b.timeZone; const country = businessCountry(b);
   const shop = await publicShop(b.id, { locationId: first.job.locationId });
   const rs = repairSettings(b.settings);
-  const h = await headers();
-  // the website, also when printed on a shop PC (lib/public-origin.ts)
-  const origin = publicLinkOrigin() ?? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
+  // the company's own address or the website, also when printed on a shop PC (lib/company-origin.ts)
+  const origin = await linkOrigin(session.business!.id);
   const thermal = format === "80";
   const shell = await printShell(session, { kind: "repair_receipt", paper: thermal ? "thermal" : "a4", locationId: first.job.locationId });
   const qr = await QRCode.toString(`${origin}/t/${first.job.publicToken}`, { type: "svg", margin: 1, errorCorrectionLevel: "M" });

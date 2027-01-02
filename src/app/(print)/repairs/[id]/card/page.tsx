@@ -52,7 +52,7 @@ export default async function JobCard({ params, searchParams }: { params: Promis
   const b = session.business!; const sym = b.currencySymbol;
   const shop = await publicShop(b.id, { locationId: first.job.locationId });
   const settings = repairSettings(b.settings);
-  const origin = await linkOrigin();
+  const origin = await linkOrigin(session.business!.id);
   // New job with both ticked: this page, then the stickers
   const copies = Math.min(Math.max(Math.floor(Number(sp.qty)) || 1, 1), 50);
   const then = sp.then === "sticker" ? `then=sticker&qty=${copies}` : "";

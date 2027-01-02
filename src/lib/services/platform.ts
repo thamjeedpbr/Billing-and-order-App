@@ -24,6 +24,8 @@ import { countryById, DEFAULT_COUNTRY, newBusinessFields } from "@/lib/countries
 import { logPlatform } from "@/lib/db/log";
 import { companyDetailsSchema } from "@/lib/platform/company-details";
 import { detailsOnPcs, saveCompanyDetailsIn } from "./company-details";
+import { checkSubdomain, setAddressesTx } from "./business-addresses";
+import { forgetCompanyOrigins } from "@/lib/company-origin";
 
 /**
  * Super admin (docs/19): plans, businesses and their subscriptions, payments recorded by hand. Platform-wide — these
@@ -424,8 +426,6 @@ export const setSubscriptionStatus = superAction({
  * either in the PostgreSQL database the super admin supplies — migrated and set up here — or nowhere in the cloud
  * (offline only: the desktop app keeps it). Nothing is left half-made: a failure removes the login and the records.
  */
-const SUBDOMAIN = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
-const RESERVED_SUBDOMAINS = new Set(["www", "erp", "app", "admin", "api", "mail", "downloads", "static"]);
 export const createBusinessAdmin = superAction({
   schema: z.object({
     businessName: z.string().trim().min(2), shopName: z.string().trim().min(2), state: z.string().trim().default(""), stateCode: z.string().trim().regex(/^\d{2}$/, "2 digits").or(z.literal("")).default(""),
@@ -452,10 +452,7 @@ export const createBusinessAdmin = superAction({
     const plan = input.planId ? (await db.select().from(s.plans).where(eq(s.plans.id, input.planId)))[0] : null;
     if (input.planId && !plan) throw new AppError("Plan not found", "planId");
     if (plan?.countryId != null && plan.countryId !== country.id) throw new AppError(`That plan is for ${countryById(plan.countryId)?.name ?? "another country"}`, "planId");
-    if (input.subdomain) {
-      if (!SUBDOMAIN.test(input.subdomain) || RESERVED_SUBDOMAINS.has(input.subdomain)) throw new AppError("3–30 letters, numbers or -, not starting or ending with -", "subdomain");
-      if ((await db.select({ id: s.businesses.id }).from(s.businesses).where(eq(s.businesses.subdomain, input.subdomain))).length) throw new AppError("That subdomain is taken", "subdomain");
-    }
+    if (input.subdomain) await checkSubdomain(db, input.subdomain, null);
     if (input.dataSetup === "cloud") {
       if (!input.databaseUrl) throw new AppError("Paste the business's PostgreSQL address", "databaseUrl");
       const check = await checkDatabase(input.databaseUrl);
@@ -511,6 +508,23 @@ export const createBusinessAdmin = superAction({
       if (e instanceof AppError) throw e;
       throw new AppError(`Setting up the business's database failed: ${e instanceof Error ? e.message : String(e)}`, input.dataSetup === "cloud" ? "databaseUrl" : undefined);
     }
+  },
+});
+
+/** Super admin › business › Web address › Change (docs/45): its subdomain and its own domain. The server picks it up within minutes. */
+export const saveBusinessAddresses = superAction({
+  schema: z.object({ businessId: z.coerce.number().int().positive(), subdomain: z.string().trim().toLowerCase().transform((v) => v || null), domain: z.string().trim().max(300).transform((v) => v || null) }),
+  run: async ({ businessId, ...input }, session) => {
+    if (isDesktop()) throw new AppError("Web addresses are set on the website");
+    const db = await getControlDb();
+    const to = await db.transaction(async (tx) => {
+      const r = await setAddressesTx(tx, businessId, input);
+      if (r.from.subdomain !== r.to.subdomain || r.from.domain !== r.to.domain) await logPlatform(tx, { businessId, userId: session.user.id, entity: "business", entityId: businessId, action: "web_address_changed", changes: r });
+      return r.to;
+    });
+    forgetCompanyOrigins();
+    revalidatePath("/admin", "layout");
+    return to;
   },
 });
 

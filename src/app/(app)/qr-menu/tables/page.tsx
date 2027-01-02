@@ -10,6 +10,6 @@ export const dynamic = "force-dynamic";
 export default async function TablesPage() {
   const g = await qrGate("Tables & codes");
   if (!g.ok) return g.block;
-  const [tables, locations, origin] = await Promise.all([listTables(g.session), menuLocations(g.session), linkOrigin()]);
+  const [tables, locations, origin] = await Promise.all([listTables(g.session), menuLocations(g.session), linkOrigin(g.session.business!.id)]);
   return <TablesCodes tables={tables} locations={locations} origin={origin} canEdit={can(g.session, "qr_menu.tables")} />;
 }
