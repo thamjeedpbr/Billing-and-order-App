@@ -11,11 +11,12 @@ import { useMinimisable } from "@/components/ui/useMinimisable";
 import { Icon } from "@/components/shell/icons";
 import { LabelBarcodeField } from "./LabelBarcodeField";
 import { BarcodeScanCard } from "./BarcodeScanCard";
+import { ProductPicture } from "./ProductPicture";
 import { matchCategory, type BarcodeInfo, type GtinKind } from "@/lib/barcode/lookup";
 import { useTaxWords } from "@/components/phone/CountryContext";
 import { ARABIC_COUNTRIES } from "@/lib/tax-system";
 
-type Opts = Awaited<ReturnType<typeof import("@/lib/services/products").productFormOptions>> & { /** edit: received purchases that never went into stock (tracking was off) */ pastReceipts?: { purchases: number; qty: string } };
+type Opts = Awaited<ReturnType<typeof import("@/lib/services/products").productFormOptions>> & { /** edit: received purchases that never went into stock (tracking was off) */ pastReceipts?: { purchases: number; qty: string }; /** edit on the website: a picture can be uploaded */ pictures?: boolean };
 type Initial = (Record<string, unknown> & { variations?: Array<Record<string, unknown>> }) | null;
 type Var = { id: number | null; name: string; sku: string; attributeValues: Record<string, string>; purchasePriceExc: string; sellPriceInc: string; barcode: string; groupPrices: Record<string, string>; ownPrice: boolean; ownStock: boolean; isFeatured: boolean };
 /** a stored price as a person types it: "8900.0000" → "8900", "12.5000" → "12.5" */
@@ -212,6 +213,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
           <SideSection title="Status">
             <Checkbox name="isActive" label="Active" defaultChecked={initial ? b("isActive") : true} />
           </SideSection>
+          {id && opts.pictures && <SideSection title="Picture"><ProductPicture productId={id} url={v("imageUrl") || null} /></SideSection>}
           <section className="flex flex-col gap-3 p-3">
             <span className="text-[14px] font-semibold text-ink">How it looks on the counter</span>
             <CounterTile sym={opts.sym} name={name} price={core.sellPriceInc} unit={unitName} note={!single ? `${vars.length} ${vars.length === 1 ? "cut or size" : "cuts or sizes"}` : weight ? "Weighed" : "Per piece"} />

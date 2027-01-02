@@ -933,6 +933,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Sales list: agent filter. New report *Sales by agent* with sales, returns, profit and commission.
 - Migration 0127 (`tables_.price_group_id`, `tables_.agent_id`, index on `documents.commission_agent_id`). No new permission. Tests: `tests/qr-menu-orders.test.ts`, `tests/commissions.test.ts`.
 
+## Product pictures — 2027-01-02 — docs/modules/products.md
+- Edit product › *Picture*: add, change or remove a product's picture (website only). It is saved at once, apart from the rest of the form, so prices and stock settings are not touched.
+- Shown on the products list, stock list, QR menu and online store (unless those have a picture of their own). No migration, no new permission. Tests: `tests/product-picture.test.ts`.
+
 ## POS with more than 500 items: cart after a reload, search message — 2027-01-02 — docs/modules/products.md
 - A cart brought back after a reload keeps items past the first 500 (they used to go without a word); items no longer sold are still taken out.
 - "Looking through all items…" ends when the search has finished; then it says nothing was found.
