@@ -9,6 +9,7 @@ import { editDaysOf, editWindowMessage, inEditWindow } from "@/lib/sale-rules";
 import { can, type Session } from "@/lib/auth/session";
 import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { issueStock, lotsForLine, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
+import { makeForSale, unmakeForSale } from "./make-when-sold";
 import { normaliseSerial, serialsField } from "@/lib/serials";
 import { openRegisterFor } from "./register";
 import { reversePaymentsTx } from "./payment-reverse";
@@ -336,6 +337,16 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
   const tracked = posSetting(session, "require_serial") === true && !input.fromOrder ? await trackedProducts(tx, bid, [...targets.values()].flatMap((t) => (t && t.own && t.factor.eq(1) ? [t.productId] : []))) : new Set<number>();
   // Select batch (sale.choose_batch): the line sells from that batch — so a deal's batch gets the sale and its profit
   if (input.lines.some((l) => l.layerId || l.batches?.length) && !can(session, "sale.choose_batch")) throw new AppError("You need permission to pick the batch to sell from (sale.choose_batch)", undefined, "STOCK");
+  // Recipe items sold past their stock are made first, their ingredients taken out (Settings › Business › Manufacturing).
+  // A line that names its batch or its units sells those, so it makes nothing.
+  const needs = new Map<number, Decimal>();
+  for (const [i, l] of lines.entries()) {
+    const t = targets.get(l.variationId), from = input.lines[i];
+    if (!t || (t.own && (from?.layerId || from?.batches?.length || from?.serials?.length))) continue;
+    needs.set(t.variationId, (needs.get(t.variationId) ?? new Decimal(0)).plus(new Decimal(l.quantity).mul(t.factor).toDecimalPlaces(4)));
+  }
+  const used = await makeForSale(tx, session, { id: docId, locationId: input.locationId, at }, needs, allowNegative);
+  if (allowNegative) for (const [v, name] of used) belowZero.add(`${v}:${name}`);
   const split: number[] = []; // line numbers split across batches: the edit screen brings their batches back
   for (const [i, l] of lines.entries()) {
     const target = targets.get(l.variationId); if (!target) continue;
@@ -733,7 +744,10 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
   const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "sale_return"), sql`status <> 'cancelled'`));
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — cancel those first");
   if (await hasTakenBackParts(tx, bid, id)) throw new AppError("A part of this bill was taken back into stock — cancel that stock adjustment first", undefined, "CONFLICT");
-  if (d.status === "final") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
+  if (d.status === "final") {
+    await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
+    await unmakeForSale(tx, session, id, "Bill cancelled");
+  }
   const walkIn = d.contactId ? (await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)))[0]?.isDefault ?? true : true;
   const { refunded, applied, kept } = await releaseDocumentPayments(tx, { id, contactId: d.contactId }, money, walkIn, session);
   await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
@@ -921,6 +935,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
 
   // 1. stock back to the batches it came from (opposite movements; nothing deleted)
   await reverseDocumentStock(tx, d.id, { businessId: bid, createdBy: session.user.id });
+  await unmakeForSale(tx, session, d.id, "Bill edited"); // what the new lines need is made again below
   // 2. the old lines move to a revision record, so the movements / allocations that reference them stay as they were
   const [rev] = await tx.insert(s.documents).values({
     publicId: ulid(), businessId: bid, locationId: d.locationId, contactId: d.contactId, type: "sale_revision", status: "superseded", parentId: d.id,

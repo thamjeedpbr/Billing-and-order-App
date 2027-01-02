@@ -146,6 +146,11 @@ export function BusinessForm({ b }: { b: Record<string, unknown> }) {
         </Field>
         <h2 className="mt-2 font-bold">Manufacturing</h2>
         <Checkbox name="mfg_allow_negative" label={"Allow production when an input is short — the input goes negative and the next purchase fills the gap (otherwise finalise is blocked with 'short by X')"} defaultChecked={typeof mfg.allow_negative === "boolean" ? mfg.allow_negative : pos.allow_overselling !== false} />
+        {(b.enabledModules as Record<string, boolean> | undefined)?.manufacturing && <>
+          <input type="hidden" name="mfg_make_shown" value="1" />
+          <Checkbox name="mfg_make_when_sold" label="Take the ingredients out when a recipe item is sold" defaultChecked={mfg.make_when_sold === true} />
+          <p className="text-[12px] text-ink-soft">Only for what is not in stock. Cancelling the bill puts the ingredients back. Leave it off if you enter batches after selling, or they are counted twice. Each recipe can be left out on its own.</p>
+        </>}
         {(b.enabledModules as Record<string, boolean> | undefined)?.mfg_planning && (() => { const pl = (mfg.planning as Record<string, unknown> | undefined) ?? {}; return <>
           <h3 className="mt-1 text-[13px] font-semibold">Production planning</h3>
           <div className="grid grid-cols-2 gap-3">

@@ -60,6 +60,17 @@ Ingredient waste %: the qty consumed from stock = recipe qty × (1 + waste%/100)
 - They print under the item on the kitchen slip when **both** say so: Settings › POS settings › *Print the preparation instructions* (`pos.orders.kotInstructions`, off until switched on) and the recipe's own *Print on the kitchen slip* (`recipes.print_instructions`, on by default). Kitchen printer and counter slip alike; never on a cancel slip.
 - An item made by several recipes uses its default one, then the one it is the main product of, then the oldest (`services/recipe-instructions.ts`).
 
+## Made when sold (`services/make-when-sold.ts`, 2027-01-02)
+For a kitchen that cooks to order: selling a dish takes its ingredients out of stock, with no batch to enter.
+- **Two switches, both needed.** Settings › Business › Manufacturing › *Take the ingredients out when a recipe item is sold* (`settings.manufacturing.make_when_sold`, **off until switched on**), and the recipe's own *Take the ingredients out when it is sold* (`recipes.make_when_sold`, on). Off by default because a shop that enters its batches after selling would count the ingredients twice.
+- **Only what is missing is made.** Stock on hand is sold first. For the rest, a production of exactly that quantity is posted in the bill's transaction, before the bill takes its stock: ingredients out at their batch cost (with waste), the recipe's production cost in proportion, by-products in. So the sale carries the real cost and every profit report is right.
+- It is a normal production with its own number, filed under the bill (`parent_id`, `meta.madeForSale`). Manufacturing › Productions lists them under *Made when sold*.
+- Which recipe: the product's default one. Only its **primary output** is made this way; selling a by-product cooks nothing. Items with serial numbers, and lines sold from a picked batch, are left out.
+- A product cut from a made one (a half plate) makes the part it takes. An ingredient with such a recipe of its own (a gravy) is made first.
+- **Ingredient short:** follows *Allow negative stock billing*. On: it goes below zero and the bill warns. Off: the bill is refused, naming the dish and the ingredient. An ingredient never bought costs the purchase price on its product.
+- **Cancel or edit the bill:** what was made for it is undone and the ingredients go back (an edit makes again what the new lines need). If something else has used that batch since, for example its by-product was sold, it stays and the dishes the bill gave back stay in stock. Merging bills moves it to the merged bill. It can't be cancelled by itself while the bill stands.
+- **Return:** the dish goes back into stock like any returned item, and the next sale uses it. The ingredients don't come back; write the dish off as waste if it is thrown away.
+
 ## Profit of a recipe (`services/recipe-profit.ts`)
 - **Estimate, at today's costs:** a material costs the average of its stock now, else the last stock that came in, else its purchase price; a cut item costs factor × the product it takes stock from. Materials with waste + production cost = the batch, split over the outputs by cost share. Profit = selling price without tax − that.
 - **One sale** (product page and Recipe page): price without tax − the cost of the stock it takes. Nothing of a made product in stock: the recipe's cost. No cost known is said, never shown as 100 % profit.

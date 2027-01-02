@@ -1,0 +1,1 @@
+ALTER TABLE "recipes" ADD COLUMN "make_when_sold" boolean DEFAULT true NOT NULL;

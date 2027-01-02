@@ -33,7 +33,7 @@ async function bumpLevel(tx: Tx, m: Common, delta: Decimal) {
  * batch is read, so a receipt and a sale past zero on the same pair run one after the other — the second sees the
  * level and batches the first left, and its backlog / allocation maths can't drift the level from the batches.
  */
-async function lockPair(tx: Tx, m: Pick<Common, "variationId" | "locationId" | "productId">) {
+export async function lockPair(tx: Tx, m: Pick<Common, "variationId" | "locationId" | "productId">) {
   await tx.execute(sql`insert into stock_levels (variation_id, location_id, product_id, qty_on_hand, updated_at)
     values (${m.variationId}, ${m.locationId}, ${m.productId}, 0, now()) on conflict (variation_id, location_id) do nothing`);
   await tx.execute(sql`select 1 from stock_levels where variation_id = ${m.variationId} and location_id = ${m.locationId} for update`);
@@ -176,7 +176,7 @@ export async function receiveNewStock(tx: Tx, moves: Array<Common & { type: "ope
  * `layerId` forces a manual batch pick. Throws STOCK error when insufficient unless `allowNegative`.
  * Returns the weighted unit cost of what was consumed.
  */
-export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "sale" | "purchase_return" | "adjustment_out" | "transfer_out" | "production_out" | "refurbish_out">; qty: string | number; layerId?: number | null; /** restrict to these batches (e.g. every receipt layer of a purchase line) */ layerIds?: number[]; allowNegative?: boolean; skipExpired?: boolean; /** serialised units leaving: exactly these serial numbers / IMEIs (qty must match) */ serials?: string[];
+export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "sale" | "purchase_return" | "adjustment_out" | "transfer_out" | "production_out" | "refurbish_out">; qty: string | number; layerId?: number | null; /** restrict to these batches (e.g. every receipt layer of a purchase line) */ layerIds?: number[]; allowNegative?: boolean; /** what a unit sold past zero costs when no batch ever said */ costIfNone?: string; skipExpired?: boolean; /** serialised units leaving: exactly these serial numbers / IMEIs (qty must match) */ serials?: string[];
   /** exact quantities from chosen batches (a sale line split across batches); they must add up to qty, each batch must hold its part */
   picks?: Array<{ layerId: number; qty: string | number }> }) {
   let need = D(m.qty); if (need.lte(0)) throw new AppError("Quantity must be positive");
@@ -225,7 +225,7 @@ export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "
     // last receipt first (review L8) — another branch may buy the same item at a different price — then any branch's.
     const last = await tx.execute<{ unit_cost: string }>(sql`select unit_cost from stock_layers where business_id = ${m.businessId} and variation_id = ${m.variationId}
       order by (location_id = ${m.locationId}) desc, received_at desc, id desc limit 1`);
-    costSum = costSum.plus(need.mul(last[0]?.unit_cost ?? 0)); taken = taken.plus(need);
+    costSum = costSum.plus(need.mul(last[0]?.unit_cost ?? m.costIfNone ?? 0)); taken = taken.plus(need);
   }
   const unitCost = taken.gt(0) ? costSum.div(taken) : new Decimal(0);
   await tx.execute(sql`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, unit_cost, document_id, document_line_id, moved_at, created_by)

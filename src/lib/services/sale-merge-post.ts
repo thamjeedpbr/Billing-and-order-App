@@ -104,8 +104,8 @@ export async function mergeSalesTx(tx: Tx, session: Session, targetId: number, s
       select payment_id, ${targetId}, amount from payment_allocations where document_id = ${r.d.id}
       on conflict (payment_id, document_id) do update set amount = payment_allocations.amount + excluded.amount`);
     await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, r.d.id));
-    // 3. The order billed on this invoice now points at the merged one (order detail, cancel, delivery follow it).
-    await tx.update(s.documents).set({ parentId: targetId, updatedAt: new Date() }).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order"), eq(s.documents.parentId, r.d.id)));
+    // 3. The order billed on this invoice, and what was made for it (make-when-sold.ts), now point at the merged one (order detail, cancel, delivery follow it).
+    await tx.update(s.documents).set({ parentId: targetId, updatedAt: new Date() }).where(and(eq(s.documents.businessId, bid), inArray(s.documents.type, ["sales_order", "production"]), eq(s.documents.parentId, r.d.id)));
     // 4. Cancelled, number kept, totals kept for the record; reports only read final invoices.
     await tx.update(s.documents).set({
       status: "cancelled", cancelledAt: new Date(), cancelledReason: `Merged into ${target.d.docNo}`, paidTotal: "0", paymentStatus: "due", updatedAt: new Date(),

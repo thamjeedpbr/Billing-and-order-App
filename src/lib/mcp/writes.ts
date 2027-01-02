@@ -278,7 +278,7 @@ async function recipeInput(s: Session, id: number) {
   if (!r) return null;
   const n = (v: string) => Number(v);
   return {
-    name: r.name, costAllocation: r.costAllocation, productionCostType: r.productionCostType, productionCost: n(r.productionCost), instructions: r.instructions, printInstructions: r.printInstructions, isActive: r.isActive,
+    name: r.name, costAllocation: r.costAllocation, productionCostType: r.productionCostType, productionCost: n(r.productionCost), instructions: r.instructions, printInstructions: r.printInstructions, makeWhenSold: r.makeWhenSold, isActive: r.isActive,
     outputs: r.outputs.map((o) => ({ variationId: o.variationId, quantity: n(o.quantity), costSharePercent: n(o.costSharePercent), isPrimary: o.isPrimary, isDefaultForVariation: o.isDefaultForVariation, unitId: o.unitId, unitMultiplier: n(o.unitMultiplier) })),
     ingredientGroups: r.groups.map((g) => ({ id: g.id, name: g.name, description: g.description })),
     ingredients: r.ingredients.map((i) => ({ variationId: i.variationId, quantity: n(i.quantity), wastePercent: n(i.wastePercent), groupId: i.groupId, unitId: i.unitId, unitMultiplier: n(i.unitMultiplier) })),
@@ -399,9 +399,9 @@ export const WRITES: CatalogEntry[] = [
 
   // manufacturing
   write({ name: "recipes.create", fn: saveRecipe as Fn, module: "manufacturing", permission: ["manufacturing.recipe.create"], hide: ["id", ...RECIPE_HIDDEN],
-    description: "Write a recipe: name, outputs [{variationId, quantity}] = what one batch makes, ingredients [{variationId, quantity, wastePercent}] = what goes into it, instructions = how to prepare it in short steps (optional), printInstructions = print those on the kitchen slip (true unless said). With several outputs give each costSharePercent (together 100) and isPrimary on one, or costAllocation by_sale_value. productionCost = labour, gas, packing for a batch. Variation ids come from products.list / fetch. A product that takes its stock from another one can't be an output." }),
+    description: "Write a recipe: name, outputs [{variationId, quantity}] = what one batch makes, ingredients [{variationId, quantity, wastePercent}] = what goes into it, instructions = how to prepare it in short steps (optional), printInstructions = print those on the kitchen slip (true unless said), makeWhenSold = take the ingredients out when it is sold with none in stock (true unless said; works when the shop has that on, see recipes.list). With several outputs give each costSharePercent (together 100) and isPrimary on one, or costAllocation by_sale_value. productionCost = labour, gas, packing for a batch. Variation ids come from products.list / fetch. A product that takes its stock from another one can't be an output." }),
   patch({ name: "recipes.update", module: "manufacturing", permission: ["manufacturing.recipe.update"], idKey: "recipeId", schema: actionMeta(saveRecipe)!.schema, hide: ["id", ...RECIPE_HIDDEN],
-    description: "Change a recipe (recipes.list): its preparation instructions, printInstructions (its own kitchen slip switch), isActive, name, costs, or what goes in and comes out. outputs and ingredients replace the whole list, so send every row, not only the changed one.",
+    description: "Change a recipe (recipes.list): its preparation instructions, printInstructions (its own kitchen slip switch), makeWhenSold (its own switch for taking ingredients out when sold), isActive, name, costs, or what goes in and comes out. outputs and ingredients replace the whole list, so send every row, not only the changed one.",
     load: recipeInput, save: (rid, full) => saveRecipe({ ...full, id: rid } as never) as Promise<ActionResult<unknown>>, ref: () => null }),
   {
     name: "productions.create", kind: "write", module: "manufacturing", permission: ["manufacturing.production.create"], raw: true, input: PRODUCTION as unknown as ZodType<Record<string, unknown>>,

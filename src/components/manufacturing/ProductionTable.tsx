@@ -21,7 +21,7 @@ export function ProductionTable({ initial, loadMore, sym, empty, showCost = true
       const recipe = (r.meta as { recipeName?: string | null })?.recipeName ?? null;
       return (<div className="min-w-0 max-w-72">
         <div>{r.primaryOutput ? <span className="font-medium">{r.primaryOutput.name}</span> : <span className="text-ink-soft">—</span>}{r.byProductsCount > 0 && <span className="ml-1 text-[11px] text-ink-soft">+{r.byProductsCount} by-product{r.byProductsCount > 1 ? "s" : ""}</span>}</div>
-        <div className="truncate text-[11.5px] text-ink-soft" title={recipe ?? ""}>{recipe ? `recipe: ${recipe}` : "ad-hoc (no recipe)"}</div>
+        <div className="truncate text-[11.5px] text-ink-soft" title={recipe ?? ""}>{r.forBill && `sold on ${r.forBill} · `}{recipe ? `recipe: ${recipe}` : "ad-hoc (no recipe)"}</div>
       </div>);
     } },
     { key: "loc", label: "Location", render: (r) => <span className="text-ink-soft">{r.locationName}</span> },

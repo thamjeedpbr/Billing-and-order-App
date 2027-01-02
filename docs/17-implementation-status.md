@@ -1,6 +1,6 @@
 # 17 — Implementation status
 
-Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2027-01-01**.
+Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2027-01-02**.
 
 Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Workers + Supabase Mumbai, Hyperdrive `billing-db`). Demo logins: `pnpm db:seed:users` → `owner@demo.local` … `viewer@demo.local` / `Demo@12345`.
 
@@ -915,3 +915,4 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Reports corrected for products that take their stock from another product: Production profit, the product's Production panel, Items report, Production report and investment deals counted their sales at price × factor. Profit & loss and Profit by item were right.
 - Recipe margin now uses the price without tax. AI connector: recipes and profit (docs/26).
 - Migration 0125 (`recipes.print_instructions`). No new permission. Tests: `tests/recipe-profit.test.ts`, `tests/mcp-review.test.ts`.
+- **Made when sold** (modules/manufacturing.md): a recipe item sold past its stock is made with the bill, its ingredients taken out at cost; cancel and edit undo it. Shop switch in Settings › Business (off by default), a switch per recipe (on). `services/make-when-sold.ts`, migration 0126 (`recipes.make_when_sold`), no new permission. Tests: `tests/make-when-sold.test.ts`.

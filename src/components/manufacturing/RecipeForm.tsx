@@ -20,7 +20,7 @@ const label = (name: string, variation: string) => name + (variation && variatio
 /** Recipe / BOM editor (docs/modules/manufacturing.md § Screens). `initial` = edit; `duplicate` = "Save as copy". */
 export type SeedOutput = { productId: number; variationId: number; name: string; unit: string; sellPriceInc: string; sellPriceExc: string };
 
-export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true, seed, backHref = "/manufacturing/recipes", kitchenPrint = false }: { initial?: Recipe | null; duplicate?: boolean; /** a new recipe opened from a product: what it makes, already filled in */ seed?: SeedOutput | null; /** where Cancel and Save go */ backHref?: string; /** is "Print the preparation instructions" on in Settings › POS settings? */ kitchenPrint?: boolean; sym: string; canSeeCost: boolean; /** recipe.update (edit) / recipe.create (new): without it the recipe is shown, not saved */ canSave?: boolean }) {
+export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true, seed, backHref = "/manufacturing/recipes", kitchenPrint = false, makesWhenSold = false }: { /** is "Take the ingredients out when a recipe item is sold" on in Settings › Business */ makesWhenSold?: boolean; initial?: Recipe | null; duplicate?: boolean; /** a new recipe opened from a product: what it makes, already filled in */ seed?: SeedOutput | null; /** where Cancel and Save go */ backHref?: string; /** is "Print the preparation instructions" on in Settings › POS settings? */ kitchenPrint?: boolean; sym: string; canSeeCost: boolean; /** recipe.update (edit) / recipe.create (new): without it the recipe is shown, not saved */ canSave?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [err, setErr] = useState<{ message: string; fieldErrors?: Record<string, string[]> } | null>(null);
@@ -32,6 +32,7 @@ export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true
   const [pc, setPc] = useState(initial ? String(Number(initial.productionCost)) : "0");
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
   const [print, setPrint] = useState(initial?.printInstructions ?? true);
+  const [onSale, setOnSale] = useState(initial?.makeWhenSold ?? true);
   const [active, setActive] = useState(initial?.isActive ?? true);
 
   const [groups, setGroups] = useState<Grp[]>(() => (initial?.groups ?? []).map((g) => ({ key: String(g.id), name: g.name, description: g.description ?? "" })));
@@ -59,7 +60,7 @@ export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true
   const submit = () => start(async () => {
     setErr(null);
     const r = await saveRecipe({
-      id: editingId, name, costAllocation: alloc, productionCostType: pcType, productionCost: pc, instructions: instructions || null, printInstructions: print, isActive: active,
+      id: editingId, name, costAllocation: alloc, productionCostType: pcType, productionCost: pc, instructions: instructions || null, printInstructions: print, makeWhenSold: onSale, isActive: active,
       outputs: outs.map((o) => ({ productId: o.productId, variationId: o.variationId, quantity: o.quantity, costSharePercent: o.share, isPrimary: o.isPrimary, isDefaultForVariation: o.isDefault })),
       ingredientGroups: groups.map((g, i) => ({ id: i + 1, name: g.name, description: g.description || null })),
       ingredients: ings.map((i) => ({ groupId: i.groupKey ? groups.findIndex((g) => g.key === i.groupKey) + 1 || null : null, productId: i.productId, variationId: i.variationId, quantity: i.quantity, wastePercent: i.waste })),
@@ -82,6 +83,8 @@ export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true
               <Field label="Type"><Select value={pcType} onChange={(e) => setPcType(e.target.value as typeof pcType)}><option value="fixed">Fixed / batch</option><option value="percentage">% of ingredients</option><option value="per_unit">Per primary unit</option></Select></Field>
             </div>
             <Checkbox label="Active (available for production)" checked={active} onChange={(e) => setActive(e.target.checked)} />
+            <Checkbox label="Take the ingredients out when it is sold" checked={onSale} onChange={(e) => setOnSale(e.target.checked)} />
+            <p className="text-[11px] text-ink-soft">{makesWhenSold ? "For the primary output, when none is in stock. Off: only batches you enter take them out." : "Off for the whole shop for now. Turn it on in Settings › Business › Manufacturing."}</p>
           </SideSection>
           {canSeeCost && <SideSection title="Batch cost (preview)" hint="purchase price">
             <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-[12.5px] tabular-nums">

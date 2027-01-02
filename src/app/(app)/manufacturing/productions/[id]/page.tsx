@@ -17,6 +17,7 @@ export default async function ProductionView({ params }: { params: Promise<{ id:
   const d = await getProduction(Number(id), session);
   if (!d) notFound();
   const plan = await productionPlan(session, d.id);
+  const forSale = !!(d.meta as { madeForSale?: boolean } | null)?.madeForSale && d.parentId != null;
   const sym = session.business!.currencySymbol; const showCost = can(session, "manufacturing.recipe.view_cost");
   const meta = d.meta as { recipeId?: number | null; recipeName?: string | null; batchMultiplier?: number; productionCost?: number; productionCostType?: string };
   const ingCost = d.ingredients.reduce((a, l) => a + Number(l.lineTotal ?? 0), 0);
@@ -29,8 +30,9 @@ export default async function ProductionView({ params }: { params: Promise<{ id:
           {d.status === "draft" && can(session, "manufacturing.production.update") && <LinkButton href={`/manufacturing/productions/${d.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit / finalise</LinkButton>}
           {d.status === "final" && meta.recipeId && can(session, "manufacturing.production.create") && <LinkButton href={`/manufacturing/productions/new?recipe=${meta.recipeId}`}>Produce again</LinkButton>}
           <LinkButton href={`/print/production/${d.id}`} target="_blank" variant="ghost">Print production order</LinkButton>
-          <ProductionActions id={d.id} status={d.status} canCancel={can(session, "manufacturing.production.cancel")} />
+          <ProductionActions id={d.id} status={d.status} canCancel={can(session, "manufacturing.production.cancel") && !(forSale && d.status === "final")} />
         </>} />
+      {forSale && <p className="mb-3 text-[13px] text-ink-soft">Made by itself when it was sold. <Link href={`/sales/${d.parentId}`} className="font-semibold text-brand hover:underline">Open the bill</Link>{d.status === "final" && ": cancelling or editing it puts the ingredients back."}</p>}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-3">
           {plan?.step && <div>

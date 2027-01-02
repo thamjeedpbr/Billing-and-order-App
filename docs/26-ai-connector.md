@@ -159,7 +159,7 @@ Mock-up: `docs/mockups/ai-side-panel.html`. Code: `components/shell/AiAssistant.
 
 **Actions added:** price credit and debit notes, wallet withdrawal, journal entries, opening stock, adding serials, sending items to scales, delivering an order, marking kitchen items served, production batches from a recipe, van rounds (start, stop, end), loyalty adjustment, feedback follow-up, repair (change a line, discount, order parts, timer, whole batch), rental (take money, add item or add-on, bill so far), used devices (list for sale, add cost), attendance. **Reads added:** prices, recipes, production plans, parts to order, lanes, a trip, feedback, loyalty balance, journals.
 
-**Recipes and profit (2027-01-02):** `recipes.create`, `recipes.update` (with the preparation instructions and the recipe's own kitchen slip switch), `recipes.list` by product, `products.profit`. The shop-wide print switch stays a setting, so it is changed in the app only.
+**Recipes and profit (2027-01-02):** `recipes.create`, `recipes.update` (with the preparation instructions and the recipe's own kitchen slip switch), `recipes.list` by product, `products.profit`. The shop-wide print switch stays a setting, so it is changed in the app only. `makeWhenSold` on a recipe is its own switch for taking the ingredients out when it is sold; `recipes.list` says whether the shop has that on (`ingredients_out_when_sold`, changed only in the app), and `productions.list` takes `made` = `batches` or `sold`.
 
 **Still not offered, on purpose:** what "Not offered on purpose" under Changes lists, plus commission payout.
 
