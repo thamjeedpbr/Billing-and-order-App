@@ -1,6 +1,6 @@
 # 17 — Implementation status
 
-Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2027-01-01**.
+Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2027-01-02**.
 
 Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Workers + Supabase Mumbai, Hyperdrive `billing-db`). Demo logins: `pnpm db:seed:users` → `owner@demo.local` … `viewer@demo.local` / `Demo@12345`.
 
@@ -915,3 +915,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Reports corrected for products that take their stock from another product: Production profit, the product's Production panel, Items report, Production report and investment deals counted their sales at price × factor. Profit & loss and Profit by item were right.
 - Recipe margin now uses the price without tax. AI connector: recipes and profit (docs/26).
 - Migration 0125 (`recipes.print_instructions`). No new permission. Tests: `tests/recipe-profit.test.ts`, `tests/mcp-review.test.ts`.
+
+## Menu links with a price group and a sales agent — 2027-01-02 — docs/41 §4a, docs/modules/commissions.md
+- QR menu › Tables & codes › *Menu links*: a link that opens the menu at a price group's prices, for a sales agent, or both. Guests switch between that group and the normal price only.
+- *Sales agents on bills*: one on/off switch. The agent can now also be picked on the simple POS, and orders keep theirs until the bill.
+- Sales list: agent filter. New report *Sales by agent* with sales, returns, profit and commission.
+- Migration 0126 (`tables_.price_group_id`, `tables_.agent_id`, index on `documents.commission_agent_id`). No new permission. Tests: `tests/qr-menu-orders.test.ts`, `tests/commissions.test.ts`.

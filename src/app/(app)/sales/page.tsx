@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
 import { listSaleLines, listSales, saleListKpis, salePaymentCounts, salesKpis } from "@/lib/services/sales";
+import { agentFilterOptions } from "@/lib/services/commissions";
+import { AgentFilter } from "@/components/commissions/AgentFilter";
 import { salesPage, saleLinesPage } from "@/lib/services/list-actions";
 import { Button, EmptyState, Input, LinkButton, LinkTabs, PageHeader, SearchBox, Segmented, Stat, STAT_STRIP, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
@@ -16,7 +18,7 @@ import { linker, str, PAGE_SIZE } from "@/lib/list-params";
 const STATUS_OPTS = [{ value: "all", label: "All bills" }, { value: "draft", label: "Drafts" }, { value: "cancelled", label: "Cancelled", tone: "red" as const }];
 
 /**
- * URL params: q · status (all|draft|cancelled) · payment (all|paid|owing|due|partial; owing = due + partial) · sort · view (orders|items) ·
+ * URL params: q · agent (a sales agent's id) · status (all|draft|cancelled) · payment (all|paid|owing|due|partial; owing = due + partial) · sort · view (orders|items) ·
  * range (all|yesterday|today|week|month|custom) · from / to (YYYY-MM-DD, used when range is custom or all) · more (1 = extra filters open).
  */
 export default async function SalesPage({ searchParams }: { searchParams: SP }) {
@@ -28,10 +30,11 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
   // A preset range is turned into dates on the shop's clock here; "Pick dates" (or old links with from/to) use the dates as given.
   const preset = presetRange(range, session.business!.timeZone, dayStartOf(session.business));
   const activeRange = preset ? range : range === "custom" || from || to ? "custom" : "all";
-  const params = { search: q, status, payment, sort, from: preset?.from ?? from, to: preset?.to ?? to };
-  const link = linker("/sales", { q, status, payment, sort, from, to, view, range, more: more ? "1" : "" }, { status: "all", payment: "all", sort: "-id", view: "orders", range: "all" });
+  const agents = await agentFilterOptions(session), agent = agents.find((a) => String(a.id) === str(sp, "agent"))?.id;
+  const params = { search: q, status, payment, agent, sort, from: preset?.from ?? from, to: preset?.to ?? to };
+  const link = linker("/sales", { q, status, payment, agent: agent ? String(agent) : "", sort, from, to, view, range, more: more ? "1" : "" }, { status: "all", payment: "all", sort: "-id", view: "orders", range: "all" });
   const moreOpen = more || status !== "all";
-  const filtered = Boolean(q || from || to || range !== "all");
+  const filtered = Boolean(q || agent || from || to || range !== "all");
   return (
     <div>
       <PageHeader
@@ -57,14 +60,14 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
       />
       {/* the tiles follow the list: no filter = the shop's usual four, any filter = the bills shown, added up */}
       <Suspense key={`kpi${JSON.stringify({ ...params, sort: "", view })}`} fallback={<StatsSkeleton n={4} slim />}>
-        {q || params.from || params.to || status !== "all" || payment !== "all"
+        {q || agent || params.from || params.to || status !== "all" || payment !== "all"
           ? <ShownKpis session={session} params={params} items={view === "items"} link={link} label={periodLabel(activeRange, params.from, params.to, fmtDateShort, "Bills shown")} />
           : <Kpis session={session} link={link} />}
       </Suspense>
       <Toolbar filters={moreOpen ? null : <Segmented value={status} href={(v) => link({ status: v })} options={STATUS_OPTS} />}>
         <form className="flex flex-wrap items-center gap-2">
           <SearchBox defaultValue={q} placeholder={view === "items" ? "Bill number, customer name or product" : "Bill number, customer name or phone"} className="w-80"
-            hidden={{ status: status !== "all" ? status : undefined, payment: payment !== "all" ? payment : undefined, view: view !== "orders" ? view : undefined, range: activeRange !== "all" ? activeRange : undefined, more: more ? "1" : undefined }} />
+            hidden={{ agent: agent ? String(agent) : undefined, status: status !== "all" ? status : undefined, payment: payment !== "all" ? payment : undefined, view: view !== "orders" ? view : undefined, range: activeRange !== "all" ? activeRange : undefined, more: more ? "1" : undefined }} />
           {activeRange === "custom" && (
             <>
               <Input type="date" name="from" defaultValue={from} aria-label="From date" className="!w-36" />
@@ -78,7 +81,8 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
           <Segmented value={activeRange} href={(v) => (v === "custom" ? link({ range: "custom" }) : link({ range: v, from: "", to: "" }))}
             options={[{ value: "yesterday", label: "Yesterday" }, { value: "today", label: "Today" }, { value: "week", label: "This week" }, { value: "month", label: "This month" }, { value: "custom", label: "Pick dates" }]} />
         </div>
-        {filtered && <LinkButton href={link({ q: "", from: "", to: "", range: "" })} variant="ghost">Clear</LinkButton>}
+        {agents.length > 0 && <AgentFilter value={agent ? String(agent) : ""} agents={agents} baseHref={link({ agent: "" })} aria-label="Sales agent" />}
+        {filtered && <LinkButton href={link({ q: "", agent: "", from: "", to: "", range: "" })} variant="ghost">Clear</LinkButton>}
         <span className="ml-auto" />
         <LinkButton href={link({ more: moreOpen ? "" : "1", status: moreOpen ? "" : status })} variant="secondary" aria-expanded={moreOpen}>
           <Icon name="filter" className="h-4 w-4" />{moreOpen ? "Fewer filters" : "More filters"}

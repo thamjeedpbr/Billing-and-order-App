@@ -17,6 +17,7 @@ import {
 import type { QrOrderSettings } from "@/lib/qr-menu/order";
 import type { Tx } from "./stock";
 import { paymentAccountOf } from "./online-pay";
+import { agentOptions } from "./commissions";
 
 /**
  * docs/41 — QR menu (module `qr_menu`): which products guests see and how the public page is arranged, its colours and
@@ -34,10 +35,13 @@ const SELLABLE = sql`p.deleted_at is null and p.is_active and not p.not_for_sell
 
 // ── Reading ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type ArrangedMenu = { shop: string; sym: string; today: string; settings: QrMenuSettings; categories: ArrangedCategory[]; items: ArrangedItem[]; slides: ArrangedSlide[]; design: { id: number; name: string; clean: CleanDesign } | null };
+export type ArrangedMenu = { shop: string; sym: string; today: string; settings: QrMenuSettings; categories: ArrangedCategory[]; items: ArrangedItem[]; slides: ArrangedSlide[]; design: { id: number; name: string; clean: CleanDesign } | null; /** the link's price group */ group: string | null };
+/** A variation's price in a group (Products › Price groups); no price there = the selling price. */
+const groupPrice = (groupId: number) => sql`coalesce((select case when vp.price_type = 'percentage' then round(v.sell_price_inc * (100 - vp.value) / 100, 2) else vp.value end
+  from variation_prices vp where vp.variation_id = v.id and vp.price_group_id = ${groupId}), v.sell_price_inc)::text`;
 
 /** The whole arranged menu of a business, hidden things included — `guestMenu()` (rules.ts) is what takes them out. */
-export async function arrangedMenu(bid: number, only?: { productIds: number[] }): Promise<ArrangedMenu> {
+export async function arrangedMenu(bid: number, only?: { productIds: number[] } | null, /** a link's price group: each choice brings its price there too */ group?: { id: number; name: string } | null): Promise<ArrangedMenu> {
   const db = await getDb();
   const [b] = await db.select({ name: s.businesses.name, settings: s.businesses.settings, sym: s.businesses.currencySymbol, tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, bid));
   const today = localNow(b!.tz).date;
@@ -45,10 +49,10 @@ export async function arrangedMenu(bid: number, only?: { productIds: number[] })
     .where(and(eq(s.qrMenuDesigns.businessId, bid), eq(s.qrMenuDesigns.isLive, true))).orderBy(desc(s.qrMenuDesigns.id)).limit(1);
   const settings = qrMenuSettings(b!.settings as Record<string, unknown> | null, live?.clean.blocks.map((x) => x.id));
   const pick = only ? sql`and p.id = any(${`{${only.productIds.join(",")}}`}::bigint[])` : sql``;
-  const rows = await db.execute<{ product_id: number; name: string; description: string | null; image_url: string | null; category_id: number | null; title: string | null; mdesc: string | null; image_key: string | null; is_visible: boolean; is_popular: boolean; sold_out: boolean; hidden: number[]; sold: Array<{ id: number; on: string }>; choices: Array<{ id: number; name: string; price: string }> }>(sql`
+  const rows = await db.execute<{ product_id: number; name: string; description: string | null; image_url: string | null; category_id: number | null; title: string | null; mdesc: string | null; image_key: string | null; is_visible: boolean; is_popular: boolean; sold_out: boolean; hidden: number[]; sold: Array<{ id: number; on: string }>; choices: Array<{ id: number; name: string; price: string; group?: string }> }>(sql`
     select p.id as product_id, p.name, p.description, p.image_url, c.id as category_id, m.title, m.description as mdesc, m.image_key, m.is_visible, m.is_popular,
            coalesce(m.sold_out_on = ${today}::date, false) as sold_out, m.hidden_variation_ids as hidden, m.sold_out_variations as sold,
-           (select json_agg(json_build_object('id', v.id, 'name', v.name, 'price', v.sell_price_inc::text) order by v.id) from variations v
+           (select json_agg(json_build_object('id', v.id, 'name', v.name, 'price', v.sell_price_inc::text${group ? sql`, 'group', ${groupPrice(group.id)}` : sql``}) order by v.id) from variations v
              where v.product_id = p.id and v.deleted_at is null and v.is_active) as choices
     from qr_menu_items m join products p on p.id = m.product_id and p.business_id = ${bid}
     left join categories c on c.id = p.category_id and c.deleted_at is null
@@ -60,7 +64,7 @@ export async function arrangedMenu(bid: number, only?: { productIds: number[] })
       productId: Number(r.product_id), productName: r.name, productDescription: r.description ?? "", productImage: https(r.image_url), title: r.title ?? "", description: r.mdesc ?? "", image: storeImageUrl(r.image_key),
       categoryId: Number(r.category_id ?? 0), on: r.is_visible, popular: r.is_popular, soldOut: r.sold_out,
       // the plain item beside its variants ("Broiler", then "Alpha") goes by the product's own name
-      choices: r.choices.map((c) => ({ id: Number(c.id), name: c.name === "DEFAULT" ? r.name : c.name, price: c.price, on: !hidden.has(Number(c.id)), soldOut: sold.has(Number(c.id)) })),
+      choices: r.choices.map((c) => ({ id: Number(c.id), name: c.name === "DEFAULT" ? r.name : c.name, price: c.price, ...(c.group == null ? {} : { group: c.group }), on: !hidden.has(Number(c.id)), soldOut: sold.has(Number(c.id)) })),
     };
   });
   const cats = await db.execute<{ id: number; name: string; title: string | null; is_visible: boolean | null }>(sql`
@@ -71,7 +75,7 @@ export async function arrangedMenu(bid: number, only?: { productIds: number[] })
   const categories = cats.map((c): ArrangedCategory => ({ id: Number(c.id), name: c.name, title: c.title ?? "", on: c.is_visible ?? true }));
   if (items.some((i) => i.categoryId === 0)) categories.push({ id: 0, name: "Other", title: "", on: true });
   const slides = (await db.select().from(s.qrMenuSlides).where(eq(s.qrMenuSlides.businessId, bid)).orderBy(asc(s.qrMenuSlides.sortOrder), asc(s.qrMenuSlides.id))).map(slideView);
-  return { shop: b!.name, sym: b!.sym, today, settings, categories, items, slides, design: live ?? null };
+  return { shop: b!.name, sym: b!.sym, today, settings, categories, items, slides, design: live ?? null, group: group?.name ?? null };
 }
 
 const slideView = (x: typeof s.qrMenuSlides.$inferSelect): ArrangedSlide => ({
@@ -358,7 +362,9 @@ export async function menuLocations(session: Session) {
 }
 
 export async function listTables(session: Session) {
-  return (await getDb()).select({ id: T.id, name: T.name, kind: T.kind, locationId: T.locationId, token: T.qrToken, enabled: T.qrEnabled }).from(T)
+  return (await getDb()).select({ id: T.id, name: T.name, kind: T.kind, locationId: T.locationId, token: T.qrToken, enabled: T.qrEnabled,
+    priceGroupId: T.priceGroupId, priceGroup: s.priceGroups.name, agentId: T.agentId, agent: sql<string | null>`trim(${s.users.firstName} || ' ' || coalesce(${s.users.lastName}, ''))` }).from(T)
+    .leftJoin(s.priceGroups, eq(s.priceGroups.id, T.priceGroupId)).leftJoin(s.users, eq(s.users.id, T.agentId))
     .where(and(myTables(session), eq(T.isActive, true))).orderBy(asc(T.locationId), desc(T.kind), asc(T.sortOrder), asc(T.id));
 }
 export type MenuTable = Awaited<ReturnType<typeof listTables>>[number];
@@ -392,13 +398,44 @@ export async function addTablesTx(tx: Tx, session: Session, input: { kind: "tabl
 }
 
 export async function saveTableTx(tx: Tx, session: Session, input: { id: number; name: string; kind: "table" | "area"; enabled: boolean }) {
-  const [t] = await tx.select().from(T).where(and(myTables(session), eq(T.id, input.id))).for("update");
+  const [t] = await tx.select().from(T).where(and(myTables(session), eq(T.id, input.id), sql`${T.kind} <> 'link'`)).for("update");
   if (!t) throw new AppError("That table was deleted");
   const [dup] = await tx.select({ id: T.id }).from(T).where(and(eq(T.businessId, t.businessId), eq(T.locationId, t.locationId), isNull(T.deletedAt), sql`lower(${T.name}) = lower(${input.name})`, sql`${T.id} <> ${t.id}`)).limit(1);
   if (dup) throw new AppError("There is one with this name already", "name");
   await tx.update(T).set({ name: input.name, kind: input.kind, qrEnabled: input.enabled }).where(eq(T.id, t.id));
   await audit(tx, session, "qr_table", t.id, "updated", { name: input.name, kind: input.kind, enabled: input.enabled });
   return { id: t.id };
+}
+
+/** What a link can carry: the price groups in use, and the sales agents that can be picked on a bill. */
+export async function linkOptions(session: Session) {
+  const [groups, agents] = await Promise.all([
+    (await getDb()).select({ id: s.priceGroups.id, name: s.priceGroups.name }).from(s.priceGroups).where(and(eq(s.priceGroups.businessId, bidOf(session)), eq(s.priceGroups.isActive, true), isNull(s.priceGroups.deletedAt))).orderBy(asc(s.priceGroups.name)),
+    agentOptions(session),
+  ]);
+  return { groups, agents };
+}
+
+/** docs/41 §4a — add (`id` null) or change a menu link. What it already carries may stay, even if it can't be picked any more. */
+export async function saveLinkTx(tx: Tx, session: Session, input: { id: number | null; name: string; locationId: number; priceGroupId: number | null; agentId: number | null; enabled: boolean }) {
+  const bid = bidOf(session);
+  if (!(await menuLocations(session)).some((l) => l.id === input.locationId)) throw new AppError("Pick one of your shops", "locationId");
+  // two people saving at once could take the same name: the business row is the lock
+  await tx.execute(sql`select id from businesses where id = ${bid} for update`);
+  const [was] = input.id ? await tx.select().from(T).where(and(myTables(session), eq(T.id, input.id), eq(T.kind, "link"))) : [];
+  if (input.id && !was) throw new AppError("That link was deleted");
+  const { groups, agents } = await linkOptions(session);
+  if (input.priceGroupId && input.priceGroupId !== was?.priceGroupId && !groups.some((g) => g.id === input.priceGroupId)) throw new AppError("Pick a price group from the list", "priceGroupId");
+  if (input.agentId && input.agentId !== was?.agentId && !agents.some((a) => a.id === input.agentId)) throw new AppError("Pick a sales agent from the list", "agentId");
+  const have = await tx.select({ id: T.id, name: T.name }).from(T).where(and(eq(T.businessId, bid), eq(T.locationId, input.locationId), isNull(T.deletedAt)));
+  if (have.some((t) => t.id !== input.id && t.name.trim().toLowerCase() === input.name.toLowerCase())) throw new AppError("There is a table, area or link with this name already", "name");
+  if (!was && have.length >= 500) throw new AppError("500 tables, areas and links at most in one shop");
+  const values = { name: input.name, locationId: input.locationId, priceGroupId: input.priceGroupId, agentId: input.agentId, qrEnabled: input.enabled };
+  const [t] = was ? await tx.update(T).set(values).where(eq(T.id, was.id)).returning({ id: T.id, token: T.qrToken })
+    : await tx.insert(T).values({ ...values, businessId: bid, kind: "link", qrToken: publicToken(await linkBusiness(tx, bid), newId()) }).returning({ id: T.id, token: T.qrToken });
+  if (!was) await patchSettings(tx, bid, () => ({}));
+  await audit(tx, session, "qr_table", t!.id, was ? "updated" : "added", { kind: "link", ...input });
+  return t!;
 }
 
 /** A new code: the printed one stops working at once. */

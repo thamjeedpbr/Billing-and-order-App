@@ -86,6 +86,7 @@ export const documents = pgTable("documents", {
   ...timestamps,
 }, (t) => [
   uniqueIndex("documents_docno_uq").on(t.businessId, t.type, t.docNo).where(sql`doc_no is not null`),
+  index("documents_agent_idx").on(t.businessId, t.commissionAgentId, t.docDate).where(sql`commission_agent_id is not null`),
   index("documents_list_idx").on(t.businessId, t.type, t.status, t.docDate),
   // list screens: newest first (order by id desc), status only filtered out — the index above would sort every row
   index("documents_list_id_idx").on(t.businessId, t.type, t.id),

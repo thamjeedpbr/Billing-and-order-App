@@ -352,6 +352,26 @@ export async function agentOptions(session: Session): Promise<Array<{ id: number
     .orderBy(asc(s.users.firstName));
 }
 
+/**
+ * The agent a menu link or an order was given, when the bill may still go to them: agents are on, and they are still an
+ * active staff member (an agent-flagged one in "agents only" mode). Else null, so an order can always be billed.
+ */
+export async function agentOrNull(tx: Tx, b: { id: number; settings: unknown; enabledModules: Record<string, boolean> | null }, id: number | null | undefined): Promise<number | null> {
+  const mode = agentModeOf(b.settings as Record<string, unknown> | null);
+  if (!id || mode === "logged_in_user" || !b.enabledModules?.commissions) return null;
+  const [u] = await tx.select({ agent: s.users.isCommissionAgent }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, b.id), isNull(s.users.deletedAt), eq(s.users.isActive, true)));
+  return u && (mode !== "dedicated_agents" || u.agent) ? id : null;
+}
+
+/** Agents to filter sales by: whoever can be picked now, and whoever has bills from before. Empty without the module. */
+export async function agentFilterOptions(session: Session): Promise<Array<{ id: number; name: string }>> {
+  if (!session.business!.enabledModules?.commissions) return [];
+  const bid = session.business!.id, now = await agentOptions(session);
+  const past = await (await getDb()).select({ id: s.users.id, name: sql<string>`trim(${s.users.firstName} || ' ' || coalesce(${s.users.lastName}, ''))` }).from(s.users)
+    .where(and(eq(s.users.businessId, bid), sql`${s.users.id} in (select d.commission_agent_id from documents d where d.business_id = ${bid} and d.commission_agent_id is not null)`));
+  return [...new Map([...now, ...past].map((u) => [u.id, u])).values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export const agentModeSchema = z.object({ agentMode: z.enum(AGENT_MODES) });
 /** Settings: who earns the sale commission (modules/commissions.md §Rules — commission_agent_mode). */
 export async function saveAgentMode(tx: Tx, session: Session, input: z.infer<typeof agentModeSchema>) {

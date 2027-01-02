@@ -11,7 +11,7 @@ import { useCart, type Cart } from "./useCart";
  * component. A product with choices (Half, Full) has Select, which opens them from the bottom; the others have Add.
  * The preview fills a cart of its own that goes nowhere. `cart` null = nothing can be ordered here now.
  */
-export function GuestMenu({ menu, table, page = false, cart: given, onCart, bottom, children }: { menu: GuestMenuData; table: string | null; page?: boolean; cart?: Cart | null; onCart?: () => void; /** above the cart button */ bottom?: ReactNode; /** page foot */ children?: ReactNode }) {
+export function GuestMenu({ menu, table, page = false, cart: given, onCart, bottom, prices, children }: { menu: GuestMenuData; table: string | null; page?: boolean; cart?: Cart | null; onCart?: () => void; /** above the cart button */ bottom?: ReactNode; /** opened from a link with a price group: that one or the normal prices */ prices?: { useGroup: boolean; onChange: (useGroup: boolean) => void }; /** page foot */ children?: ReactNode }) {
   const own = useCart(menu), cart = given !== undefined ? given : menu.ordering ? own : null;
   const [find, setFind] = useState("");
   const [open, setOpen] = useState<number | null>(null);
@@ -82,6 +82,11 @@ export function GuestMenu({ menu, table, page = false, cart: given, onCart, bott
       {menu.categories.map((c) => <button key={c.id} type="button" className={`qm-cat${c.id === cat ? " is-on" : ""}`} aria-current={c.id === cat || undefined} onClick={() => goCategory(c.id)}>{c.name}</button>)}
     </nav>);
 
+  const choose = (bottom: boolean) => menu.group && prices && (
+    <div className={`qm-prices${bottom ? " is-bottom" : ""}`} role="group" aria-label="Prices">
+      {[true, false].map((g) => <button key={String(g)} type="button" aria-pressed={prices.useGroup === g} className={prices.useGroup === g ? "is-on" : undefined} onClick={() => prices.onChange(g)}>{g ? menu.group : "Normal price"}</button>)}
+    </div>);
+
   return (
     <div ref={root} className={`qm-root${page ? " is-page" : ""}`}>
       {/* cleaned on the server and written out again from its parts (lib/qr-menu/design.ts): never the pasted text */}
@@ -91,11 +96,12 @@ export function GuestMenu({ menu, table, page = false, cart: given, onCart, bott
           <div className="qm-headtext"><h1 className="qm-shop">{menu.shop}</h1>{menu.tagline && <span className="qm-tagline">{menu.tagline}</span>}</div>
           {table && <span className="qm-table">{table}</span>}
         </header>
+        {choose(false)}
         {menu.bar === "top" && cats}
         <main ref={scroller} className="qm-scroll" onScroll={mark} onWheel={scrolls} onTouchMove={scrolls} onPointerDown={scrolls} onKeyDown={scrolls}><div className="qm-inner">{menu.sections.map((s) => section(s.key))}{children && <div className="qm-foot">{children}</div>}</div></main>
-        {(bottom || (cart && cart.count > 0)) && <div className={`qm-bottom${menu.bar === "bottom" && cats ? "" : " is-last"}`}>{bottom}
+        {(bottom || (cart && cart.count > 0)) && <div className={`qm-bottom${menu.bar === "bottom" && (cats || (menu.group && prices)) ? "" : " is-last"}`}>{bottom}
           {cart && cart.count > 0 && <button type="button" className="qm-cart" onClick={onCart}><span>{cart.count} item{cart.count === 1 ? "" : "s"} · {price(menu.sym, cart.total.toString())}</span><b>View order</b></button>}</div>}
-        {menu.bar === "bottom" && cats}
+        {menu.bar === "bottom" && <>{choose(true)}{cats}</>}
       </div>
       {picked && (
         <Sheet vars={vars} label={picked.name} onClose={() => setOpen(null)}>

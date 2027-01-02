@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Checkbox, Field, Input, Select } from "@/components/ui";
+import { Toggle } from "@/components/store/StoreUI";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
@@ -176,15 +177,16 @@ function RecalcModal({ from, to, onClose }: { from?: string; to?: string; onClos
 export function AgentModeForm({ value }: { value: AgentMode }) {
   const router = useRouter(); const [busy, start] = useTransition();
   const [mode, setMode] = useState<AgentMode>(value);
-  const save = (m: AgentMode) => { setMode(m); start(async () => {
+  const on = mode !== "logged_in_user";
+  const save = (m: AgentMode) => { const was = mode; setMode(m); start(async () => {
     const r = await saveAgentModeAction({ agentMode: m });
-    if (!r.ok) toast(r.error.message, "error"); else { toast("Saved"); router.refresh(); }
+    if (!r.ok) { setMode(was); toast(r.error.message, "error"); } else { toast("Saved"); router.refresh(); }
   }); };
   return (
     <div className="gbox flex flex-wrap items-center gap-3 p-3 text-[13px]">
-      <span className="font-semibold">A sale earns for</span>
-      <Select value={mode} onChange={(e) => save(e.target.value as AgentMode)} disabled={busy} className="!w-80">{AGENT_MODES.map((m) => <option key={m} value={m}>{AGENT_MODE_LABEL[m]}</option>)}</Select>
-      <span className="text-[12px] text-ink-soft">{mode === "logged_in_user" ? "No agent box on the POS or the sale form." : mode === "dedicated_agents" ? "Mark sales agents under Settings › Users (Commission agent). No agent picked = the biller earns." : "Any staff member can be picked on the bill. No agent picked = the biller earns."}</span>
+      <span className="flex items-center gap-2 font-semibold"><Toggle on={on} disabled={busy} label="Sales agents on bills" onChange={(v) => save(v ? "selected_user" : "logged_in_user")} />Sales agents on bills</span>
+      {on && <Select aria-label="Who can be picked" value={mode} onChange={(e) => save(e.target.value as AgentMode)} disabled={busy} className="!w-80">{AGENT_MODES.filter((m) => m !== "logged_in_user").map((m) => <option key={m} value={m}>{AGENT_MODE_LABEL[m]}</option>)}</Select>}
+      <span className="text-[12px] text-ink-soft">{!on ? "Off: no agent box on the POS, the bill screen or menu links. The person who bills it earns." : mode === "dedicated_agents" ? "Mark sales agents under Settings › Users (Commission agent). No agent picked = the biller earns." : "Any staff member can be picked on the bill. No agent picked = the biller earns."}</span>
     </div>
   );
 }

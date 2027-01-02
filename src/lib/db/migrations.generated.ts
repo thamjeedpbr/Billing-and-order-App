@@ -2219,6 +2219,18 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"recipes\" ADD COLUMN \"print_instructions\" boolean DEFAULT true NOT NULL;"
   ]
+ },
+ {
+  "tag": "0126_nappy_owl",
+  "when": 1798890710019,
+  "hash": "016c226fbeab492f82535295ab6c986d2ecf33deceb7929c73316a40a125b69e",
+  "statements": [
+   "ALTER TABLE \"tables_\" ADD COLUMN \"price_group_id\" bigint;",
+   "ALTER TABLE \"tables_\" ADD COLUMN \"agent_id\" bigint;",
+   "ALTER TABLE \"tables_\" ADD CONSTRAINT \"tables__price_group_id_price_groups_id_fk\" FOREIGN KEY (\"price_group_id\") REFERENCES \"public\".\"price_groups\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"tables_\" ADD CONSTRAINT \"tables__agent_id_users_id_fk\" FOREIGN KEY (\"agent_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"documents_agent_idx\" ON \"documents\" USING btree (\"business_id\",\"commission_agent_id\",\"doc_date\") WHERE commission_agent_id is not null;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

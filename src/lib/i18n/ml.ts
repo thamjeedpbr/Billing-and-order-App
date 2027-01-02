@@ -675,5 +675,7 @@ export const ml: Record<string, string> = {
   "Kept bill removed": "വച്ച ബിൽ നീക്കി",
   "This bill is no longer kept for later": "ഈ ബിൽ ഇപ്പോൾ പിന്നീടേക്ക് വച്ചിട്ടില്ല",
   "Special price": "പ്രത്യേക വില",
+  "Sales agent": "സെയിൽസ് ഏജന്റ്",
+  "No agent": "ഏജന്റ് ഇല്ല",
   "Normal price": "സാധാരണ വില",
 };

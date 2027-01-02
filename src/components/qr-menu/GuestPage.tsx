@@ -1,8 +1,8 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { CART_KEPT_MS, readyIn, type GuestOrder, type QrPayment } from "@/lib/qr-menu/order";
-import { colorVars, INSTALL_QUIET_MS, TABLE_REMEMBERED_MS, type GuestMenuData } from "@/lib/qr-menu/rules";
+import { colorVars, INSTALL_QUIET_MS, pricedMenu, TABLE_REMEMBERED_MS, type GuestMenuData } from "@/lib/qr-menu/rules";
 import type { OrderAsk } from "@/lib/services/qr-menu-public";
 import type { PayOptions } from "@/lib/store/pay";
 import { GuestMenu, Sheet } from "./GuestMenu";
@@ -31,9 +31,13 @@ const deviceId = (k: string) => { const had = read<string>(k); if (typeof had ==
  * docs/41 §3a, §6 — the public page around the menu: remembers the scanned table for 4 hours (the installed menu opens
  * without one), takes the order and follows it, and offers to install on the first visit.
  */
-export function GuestPage({ menu, table, token, businessId, install, order: ask }: { menu: GuestMenuData; table: string | null; token: string; businessId: number; install: boolean; order: OrderAsk | null }) {
+export function GuestPage({ menu: given, table, link, token, businessId, install, order: shopAsks }: { menu: GuestMenuData; table: string | null; /** a shared link, not a table: its name is the shop's own business */ link: boolean; token: string; businessId: number; install: boolean; order: OrderAsk | null }) {
   const router = useRouter();
-  const [at, setAt] = useState<{ name: string; token: string } | null>(table ? { name: table, token } : null);
+  const [at, setAt] = useState<{ name: string; token: string; link: boolean } | null>(table ? { name: table, token, link } : null);
+  const [useGroup, setUseGroup] = useState(true), menu = useMemo(() => pricedMenu(given, useGroup), [given, useGroup]);
+  // an order from a link is picked up: the shop needs to know by whom
+  const ask = useMemo(() => (shopAsks && at?.link ? { ...shopAsks, name: "must" as const, phone: "must" as const } : shopAsks), [shopAsks, at?.link]);
+  const seat = at && !at.link ? at.name : null;
   const [how, setHow] = useState<"ask" | "ios" | null>(null);
   const [sheet, setSheet] = useState(false);
   const [view, setView] = useState<"menu" | "cart" | { order: string }>("menu");
@@ -50,13 +54,13 @@ export function GuestPage({ menu, table, token, businessId, install, order: ask 
   const pay = picked && ask?.payments.includes(picked) ? picked : ask?.payments[0] ?? null;
 
   useEffect(() => {
-    if (table) write(place, { token, name: table, at: Date.now() });
+    if (table) write(place, { token, name: table, link, at: Date.now() });
     else {
-      const seen = read<{ name: string; token: string; at: number }>(place);
+      const seen = read<{ name: string; token: string; link?: boolean; at: number }>(place);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- this phone's own memory, read once after loading
-      if (seen && typeof seen.name === "string" && typeof seen.token === "string" && Date.now() - seen.at < TABLE_REMEMBERED_MS) setAt({ name: seen.name, token: seen.token });
+      if (seen && typeof seen.name === "string" && typeof seen.token === "string" && Date.now() - seen.at < TABLE_REMEMBERED_MS) setAt({ name: seen.name, token: seen.token, link: seen.link === true });
     }
-  }, [table, token, place]);
+  }, [table, link, token, place]);
   useEffect(() => {
     const w = read<Who & { at: number }>(me);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- as above
@@ -96,7 +100,7 @@ export function GuestPage({ menu, table, token, businessId, install, order: ask 
   const placeOrder = async () => {
     if (!at || !pay || busy) return;
     wakeSound(); setBusy(true); setError(null);
-    const r = await post(`/m/${at.token}/order`, { lines: cart.lines.map((l) => ({ id: l.id, qty: l.qty, note: l.note, price: l.choice.price })), ...who, payment: pay, key: cart.key(), device: myId() });
+    const r = await post(`/m/${at.token}/order`, { lines: cart.lines.map((l) => ({ id: l.id, qty: l.qty, note: l.note, price: l.choice.price })), ...who, payment: pay, prices: menu.group && useGroup ? "group" : "normal", key: cart.key(), device: myId() });
     setBusy(false);
     if (!r.ok) { setError(r); if (r.reload) router.refresh(); return; }
     keepWho(me, who);
@@ -140,13 +144,13 @@ export function GuestPage({ menu, table, token, businessId, install, order: ask 
   </>;
   return (
     <div style={{ position: "relative" }}>
-      <GuestMenu menu={menu} table={at?.name ?? null} page cart={ask && at && !ask.closed ? cart : null} onCart={() => show("cart")} bottom={bottom}>
+      <GuestMenu menu={menu} table={seat} page prices={{ useGroup, onChange: (g) => { setUseGroup(g); setError(null); } }} cart={ask && at && !ask.closed ? cart : null} onCart={() => show("cart")} bottom={bottom}>
         {orders.length > 0 && !latest && <button type="button" onClick={() => show({ order: orders[0]!.id })}>Your orders</button>}
         {how && <button type="button" onClick={() => setSheet(true)}>Install this menu</button>}
         {push.offers === true && <button type="button" onClick={() => void push.setOffer(false)}>Stop offers</button>}
         {push.offers === "stopped" && <span role="status">Offers stopped</span>}
       </GuestMenu>
-      {view === "cart" && ask && at && <CartPanel vars={vars} table={at.name} cart={cart} ask={ask} sym={menu.sym} who={who} setWho={(w) => { setWho(w); setError(null); }} pay={pay} setPay={setPay} busy={busy} error={error} onPlace={placeOrder} onBack={back} />}
+      {view === "cart" && ask && at && <CartPanel vars={vars} table={seat} prices={menu.group ? (useGroup ? menu.group : "Normal price") : null} cart={cart} ask={ask} sym={menu.sym} who={who} setWho={(w) => { setWho(w); setError(null); }} pay={pay} setPay={setPay} busy={busy} error={error} onPlace={placeOrder} onBack={back} />}
       {open && <OrderPanel key={open.id} vars={vars} order={open} others={orders.filter((o) => o.id !== open.id)} now={now} stale={stale} busy={busy} error={error?.message ?? null} push={push} askOffers={ask?.offers ?? false} onStep={(b) => step(open.id, b)} onOpen={(id) => show({ order: id })} onBack={back} />}
       {sheet && how && view === "menu" && (
         <Sheet vars={vars} label="Install this menu" onClose={close}>

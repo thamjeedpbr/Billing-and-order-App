@@ -149,12 +149,13 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
 /** One line: number (bold), the channel icon, when it was made; who made it and where on hover. */
 function BillCell({ r }: { r: Row }) {
   const tz = useTimeZone();
-  const who = [r.by && `by ${r.by}`, r.location].filter(Boolean).join(", ");
+  const who = [r.by && `by ${r.by}`, r.agent && `agent ${r.agent}`, r.location].filter(Boolean).join(", ");
   return (
     <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={who || undefined}>
       <Link prefetch={false} href={`/sales/${r.id}`} className="font-semibold text-ink hover:text-brand">{r.docNo ?? `Draft #${r.id}`}</Link>
       <ChannelIcon channel={r.laneId ? "lanes" : r.subType === "pos" ? "pos" : "invoice"} />
       <span className="ml-1 text-[12.5px] tabular-nums text-ink-soft">{fmtDateTime(r.docDate, tz)}</span>
+      {r.agent && <span className="max-w-[140px] truncate rounded bg-brand-soft px-1.5 text-[12px] text-brand">{r.agent}</span>}
     </div>
   );
 }

@@ -391,7 +391,7 @@ export async function salesKpis(session: Session) {
     can(session, "sale.view_all") ? undefined : eq(s.documents.createdBy, session.user.id)));
   return { today: r[0]!.today, todayCount: Number(r[0]!.todayCount), month: r[0]!.month, due: r[0]!.due, drafts: Number(r[0]!.drafts) };
 }
-export type SaleListQuery = { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number; from?: string; to?: string };
+export type SaleListQuery = { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number; /** bills of this sales agent */ agent?: number; from?: string; to?: string };
 
 /** Filters shared by the invoice list and its item-wise view (expects `contacts` joined; `items` also searches product names). */
 function saleListWhere(session: Session, q: SaleListQuery, items = false) {
@@ -407,6 +407,7 @@ function saleListWhere(session: Session, q: SaleListQuery, items = false) {
   // `owing` = not paid and part paid together: what "Still to collect" adds up
   if (q.payment && q.payment !== "all") conds.push(and(q.payment === "owing" ? inArray(s.documents.paymentStatus, ["due", "partial"]) : eq(s.documents.paymentStatus, q.payment), eq(s.documents.status, "final"))!);
   if (q.contactId) conds.push(eq(s.documents.contactId, q.contactId));
+  if (q.agent) conds.push(eq(s.documents.commissionAgentId, q.agent));
   if (q.from || q.to) conds.push(shopDaysWhere(session.business, sql`${s.documents.docDate}`, q.from, q.to));
   if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.contacts.displayName, `%${q.search}%`), ilike(s.contacts.mobile, `%${q.search}%`),
     ...(items ? [ilike(s.products.name, `%${q.search}%`), ilike(s.documentLines.description, `%${q.search}%`)] : []))!);
@@ -460,7 +461,7 @@ export async function listSales(session: Session, q: SaleListQuery & { noCount?:
   const where = saleListWhere(session, q);
   const col = SALE_SORT[(q.sort ?? "-id").replace(/^-/, "") as keyof typeof SALE_SORT] ?? s.documents.id;
   const inWindowSql = editWindowSql(editDaysOf(session));
-  const rows = await db.select({ id: s.documents.id, publicId: s.documents.publicId, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType, source: s.documents.source, paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, customer: s.contacts.displayName, mobile: s.contacts.mobile, altMobile: s.contacts.alternateNumber, location: s.locations.name, by: s.users.firstName,
+  const rows = await db.select({ id: s.documents.id, publicId: s.documents.publicId, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType, source: s.documents.source, paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, customer: s.contacts.displayName, mobile: s.contacts.mobile, altMobile: s.contacts.alternateNumber, location: s.locations.name, by: s.users.firstName, agent: sql<string | null>`(select trim(ag.first_name || ' ' || coalesce(ag.last_name, '')) from users ag where ag.id = ${s.documents.commissionAgentId})`,
     laneId: s.documents.laneId,
     // for the list's merge tick boxes (the merge itself re-checks everything on the server)
     contactId: s.documents.contactId, locationId: s.documents.locationId, tripId: s.documents.tripId, walkIn: s.contacts.isDefault,
@@ -513,7 +514,7 @@ export async function getSale(session: Session, id: number) {
   const db = await getDb(); const bid = session.business!.id;
   const d = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")) });
   if (!d || !canSeeSale(session, d)) return null;
-  const [lines, customer, location, pays, by, returns] = await Promise.all([
+  const [lines, customer, location, pays, by, agent, returns] = await Promise.all([
     db.select({
       l: s.documentLines,
       productName: sql<string>`coalesce(nullif(${s.documentLines.description}, ''), ${s.products.name})`,
@@ -529,9 +530,10 @@ export async function getSale(session: Session, id: number) {
     d.locationId ? db.query.locations.findFirst({ where: eq(s.locations.id, d.locationId) }) : Promise.resolve(null),
     db.select({ p: s.payments, method: s.paymentMethods.name, account: s.paymentAccounts.name, amount: s.paymentAllocations.amount }).from(s.paymentAllocations).innerJoin(s.payments, eq(s.payments.id, s.paymentAllocations.paymentId)).leftJoin(s.paymentMethods, eq(s.paymentMethods.id, s.payments.paymentMethodId)).leftJoin(s.paymentAccounts, eq(s.paymentAccounts.id, s.payments.accountId)).where(and(eq(s.paymentAllocations.documentId, id), isNull(s.payments.deletedAt))).orderBy(s.payments.paidAt),
     db.query.users.findFirst({ where: eq(s.users.id, d.createdBy) }),
+    d.commissionAgentId ? db.query.users.findFirst({ where: eq(s.users.id, d.commissionAgentId) }) : Promise.resolve(null),
     db.select({ d: s.documents }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "sale_return"), sql`${s.documents.status} <> 'cancelled'`)).orderBy(desc(s.documents.id)),
   ]);
-  return { ...d, lines, customer: customer ?? null, location: location ?? null, payments: pays, createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "", returns: returns.map((r) => r.d) };
+  return { ...d, lines, customer: customer ?? null, location: location ?? null, payments: pays, createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "", agentName: agent ? `${agent.firstName} ${agent.lastName ?? ""}`.trim() : null, returns: returns.map((r) => r.d) };
 }
 
 /** Everything the POS needs in one go: sellable products with prices/stock at the location, categories, methods, customers count. */

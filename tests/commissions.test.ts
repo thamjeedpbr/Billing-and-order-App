@@ -21,6 +21,8 @@ import { latestSignatures } from "../src/lib/signatures";
 // reads (summary, entries) call getDb(): point it at the test's own rolled-back transaction
 const h = vi.hoisted(() => ({ tx: null as unknown }));
 vi.mock("@/lib/db/client", async (orig) => ({ ...(await orig<typeof import("../src/lib/db/client")>()), getDb: async () => h.tx }));
+// the sales list takes only a session made by getSession(); this one is made here
+vi.mock("@/lib/auth/session", async (orig) => ({ ...(await orig<object>()), assertServerSession: () => {} }));
 
 /** Staff commissions (modules/commissions.md) + on-screen signatures, against TEST_DATABASE_URL in rolled-back transactions. */
 const url = process.env.DATABASE_URL;
@@ -246,6 +248,44 @@ run("staff commissions — agents, when paid, recalculate", () => {
       const c = await sale(withMode(f.session, "logged_in_user"), A);
       expect((await f.entries(c.id))[0]).toMatchObject({ user_id: f.U });
       expect(await f.earned(c.id)).toBe(10);
+    });
+  });
+
+  it("Sales by agent: bills, returns, cost and profit per agent; no profit without the permission; the list filters by agent", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const { SALES_REPORTS } = await import("../src/lib/services/reports/sales"), { listSales } = await import("../src/lib/services/sales");
+      const report = (sl: string) => SALES_REPORTS.find((r) => r.slug === sl)!;
+      const item = await f.product("T-CRep", 100); await f.receive(item, 20, 60);
+      const A = await staff(tx, f.bid, true), B = await staff(tx, f.bid, true), sess = withMode(f.session, "dedicated_agents");
+      await saveRule(tx, f.session, ruleSchema.parse({ userId: A, module: "sale", basis: "order_total", rateType: "percentage", rate: 10 }));
+      const sale = (agent: number | null, qty: number) => saveSaleTx(tx, sess, saleSchema.parse({ status: "final", subType: "invoice", contactId: f.C, locationId: f.L, commissionAgentId: agent,
+        lines: [{ variationId: item.variationId, quantity: qty, unitPrice: 100 }], payments: [{ paymentMethodId: f.cash, accountId: null, amount: qty * 100 }] }));
+      const a = await sale(A, 3); await sale(A, 1); await sale(B, 2); await sale(null, 1);
+      const [l] = await tx.execute<{ id: number }>(sql`select id from document_lines where document_id = ${a.id}`);
+      await createSaleReturnTx(tx, sess, saleReturnSchema.parse({ saleId: a.id, docDate: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), lines: [{ lineId: Number(l!.id), quantity: 1 }] }));
+      const filters = (params: Record<string, string>, view = "agents") => ({ from: "", to: "", range: "all", locationId: null, params, tz: "Asia/Kolkata", sort: "", view, q: "" }) as never;
+      const num = (r: Record<string, unknown>) => Object.fromEntries(["invoices", "sales", "returns", "net", "cogs", "profit"].map((k) => [k, Number(r[k])]));
+      const one = await report("sales-agents").run!(sess, filters({ agent: String(A) }));
+      expect(one.rows).toHaveLength(1); expect(num(one.rows[0]!)).toEqual({ invoices: 2, sales: 400, returns: 100, net: 300, cogs: 180, profit: 120 });
+      expect(Number(one.rows[0]!.commission)).toBe(await f.earned(a.id) + 10);
+      const all = await report("sales-agents").run!(sess, filters({})); expect(all.rows.some((r) => r.name === "No agent")).toBe(true); expect(all.rows.length).toBeGreaterThanOrEqual(3);
+      const bills = await report("sales-agents").run!(sess, filters({ agent: String(A) }, "bills")); expect(bills.rows).toHaveLength(3); expect(bills.rows.reduce((t, r) => t + Number(r.profit), 0)).toBe(120);
+      const clerk = { ...sess, permissions: new Set([...sess.permissions].filter((p) => p !== "report.profit_loss" && p !== "commissions.view_all")) } as Session;
+      const less = await report("sales-agents").run!(clerk, filters({ agent: String(A) })); expect(JSON.stringify(less)).not.toMatch(/"(cogs|profit|revenue|commission)"/);
+      // the other sales reports group and filter by agent
+      const grouped = await report("sales-items").run!(sess, filters({ groupBy: "agent" })); expect(grouped.rows.some((r) => r.name === "No agent")).toBe(true);
+      expect((await report("sales").run!(sess, filters({ agent: String(B) }))).rows).toHaveLength(1);
+      expect((await listSales(sess, { agent: A } as never)).rows).toHaveLength(2);
+    });
+  });
+
+  it("an order keeps its agent, and bills to them only while they can still be picked", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx), { agentOrNull } = await import("../src/lib/services/commissions");
+      const A = await staff(tx, f.bid, true), plain = await staff(tx, f.bid, false), b = (m: string) => withMode(f.session, m).business!;
+      expect([await agentOrNull(tx, b("dedicated_agents"), A), await agentOrNull(tx, b("dedicated_agents"), plain), await agentOrNull(tx, b("selected_user"), plain), await agentOrNull(tx, b("logged_in_user"), A)]).toEqual([A, null, plain, null]);
+      await tx.execute(sql`update users set is_active = false where id = ${A}`); expect(await agentOrNull(tx, b("selected_user"), A)).toBeNull();
     });
   });
 
