@@ -135,15 +135,19 @@ run("orders on the POS", () => {
 });
 
 run("discounts on an order", () => {
-  it("the item's and the whole order's are on the order bill, and go onto the bill", { timeout: 40000 }, () => shop(async ({ L, item, settings, cash }) => {
+  it("the item's and the whole order's are on the order bill, and go onto the bill", { timeout: 40000 }, () => shop(async ({ tx, L, item, settings, cash }) => {
     await settings({ button: "beside" });
     const { id } = ok<{ id: number }>(await createSalesOrder({ status: "confirmed", fromPos: true, locationId: L, contactId: null, discountType: "fixed", discountValue: 30, lines: [{ variationId: item, quantity: 2, unitPrice: 100, discountType: "percentage", discountValue: 10 }] }));
+    // the category prints under the item, on the order bill and the bill
+    await tx.execute(sql`with c as (insert into categories (business_id, name) values (${(h.session as Session).business!.id}, 'Print Cat') returning id) update products set category_id = (select id from c) where id = (select product_id from variations where id = ${item})`);
     const o = (await getSalesOrder(h.session as Session, id))!;
     expect(Number(o.grandTotal)).toBe(150); // 2 × 90 − 30
     const slip = renderToStaticMarkup(createElement(T80Token, { order: o, businessName: "P", timeZone: "Asia/Kolkata" }));
     for (const x of ["Price 100.00 · Discount 10% −20.00", "Items total", "180.00", "30.00", "150.00"]) expect(slip).toContain(x);
     const bill = ok<{ id: number }>(await invoiceFromOrder({ orderId: id, payments: [{ paymentMethodId: cash, amount: 150 }] })).id;
     const d = (await buildSalePrintDoc(h.session as Session, bill))!;
+    expect(slip).toContain(">Print Cat</div>");
+    expect(d.lines[0]!.category).toBe("Print Cat");
     expect(d.lines[0]!.discInc).toEqual({ price: "100.00", off: "20.00", label: "10%" });
     expect(d.totals).toMatchObject({ discount: "30.00", grand: "150.00" });
     const plain = ok<{ id: number }>(await createSalesOrder({ status: "confirmed", fromPos: true, locationId: L, contactId: null, lines: [{ variationId: item, quantity: 1, unitPrice: 100 }] }));

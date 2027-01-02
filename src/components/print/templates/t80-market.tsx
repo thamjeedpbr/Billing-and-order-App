@@ -207,7 +207,7 @@ function Lines({ doc, s, bi }: { doc: PrintDoc; s: TemplateSettings; bi: boolean
         ].filter(Boolean) as string[];
         const unit = r.unit ? ` ${r.unit.toUpperCase()}` : "";
         return [
-          <tr key={`${r.id}n`} className="nm"><td className="sl b">{i + 1}</td><td colSpan={noPrices ? 2 : 3} className="b" style={{ textTransform: "uppercase" }}>{r.name}{r.nameAr && <div className="ar" dir="rtl" style={{ textTransform: "none" }}>{r.nameAr}</div>}</td></tr>,
+          <tr key={`${r.id}n`} className="nm"><td className="sl b">{i + 1}</td><td colSpan={noPrices ? 2 : 3} className="b" style={{ textTransform: "uppercase" }}>{r.name}{r.nameAr && <div className="ar" dir="rtl" style={{ textTransform: "none" }}>{r.nameAr}</div>}{s.columns.category && r.category && <div className="sm" style={{ textTransform: "none", fontWeight: 400 }}>{r.category}</div>}</td></tr>,
           <tr key={`${r.id}q`} className={subs.length ? undefined : "end"}>
             <td />
             {noPrices

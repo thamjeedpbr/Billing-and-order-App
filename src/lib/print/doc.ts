@@ -49,6 +49,8 @@ export type PrintLine = {
   name: string;
   /** the product's Arabic name, printed under the name (Arabic-speaking countries only) */
   nameAr?: string | null;
+  /** the product's category, small under the name on receipts (columns.category) */
+  category?: string | null;
   note?: string | null;
   sku?: string | null;
   hsn?: string | null;

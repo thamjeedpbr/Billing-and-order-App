@@ -136,7 +136,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
       nameAr: ARABIC_COUNTRIES.has(tw.country) ? r.productNameAr ?? null : null,
       // purchases: the batch, and what has arrived of what was ordered
       note: [l.note, l.lotNumber && `Batch ${l.lotNumber}`, as.kind === "goods_received" && l.quantityReceived != null && !D(l.quantityReceived).eq(qty) && `Received ${D(l.quantityReceived).toString()} of ${qty.toString()}`].filter(Boolean).join("\n") || null,
-      sku: r.sku, hsn: r.hsn,
+      category: r.category, sku: r.sku, hsn: r.hsn,
       usedNote: u ? `Used device${u.imei ? ` · IMEI ${u.imei}` : ""}${u.grade ? ` · Grade ${u.grade}` : ""}${margin ? " · margin scheme" : ""}` : null,
       // IMEI / serial of every serial-tracked unit (warranty); a used phone already shows its IMEI on its own line
       serials: u?.imei ? null : serialNote(l.serialNumbers),
