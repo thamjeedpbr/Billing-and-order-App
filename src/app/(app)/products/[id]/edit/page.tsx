@@ -4,6 +4,7 @@ import { getProduct, productFormOptions } from "@/lib/services/products";
 import { pastReceipts } from "@/lib/services/product-past-stock";
 import { isOnMenu } from "@/lib/services/qr-menu";
 import { getDb } from "@/lib/db/client";
+import { isDesktop } from "@/lib/runtime";
 import { ProductForm } from "@/components/products/ProductForm";
 
 export default async function EditProduct({ params }: { params: Promise<{ id: string }> }) {
@@ -16,5 +17,5 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
   const initial = opts.showCost ? p : { ...p, variations: p.variations.map((v) => ({ ...v, purchasePriceExc: "", purchasePriceInc: "" })) };
   const qrMenuOn = opts.qrMenu && (await isOnMenu(session, p.id));
   const past = p.manageStock ? undefined : await pastReceipts(await getDb(), session.business!.id, p.id);
-  return <ProductForm id={p.id} initial={{ ...initial, qrMenuOn } as never} opts={{ ...opts, pastReceipts: past }} />;
+  return <ProductForm id={p.id} initial={{ ...initial, qrMenuOn } as never} opts={{ ...opts, pastReceipts: past, pictures: !isDesktop() }} />;
 }

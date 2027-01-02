@@ -195,3 +195,4 @@ Prices: the purchase price inc tax, the selling price exc tax and the profit % a
 ## Phone and list additions (2026-12-10)
 - List: **Low stock / Out of stock** filter (`?stock=low|out`), camera scan beside the search (`shared/ScanSearch.tsx`), search also finds a size's own code.
 - Product page: **Adjust stock**, lowest and highest price sold, latest 10 bills.
+- **Picture** (edit form, side panel; `services/product-picture.ts`, `product.update`, website only): JPG / PNG / WebP, saved at once into `products.image_url` without saving the rest of the form. Stored like the online store's pictures (kind `product`); the old file is deleted unless another product uses it.

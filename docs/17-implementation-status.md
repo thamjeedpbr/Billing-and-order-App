@@ -932,3 +932,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - *Sales agents on bills*: one on/off switch. The agent can now also be picked on the simple POS, and orders keep theirs until the bill.
 - Sales list: agent filter. New report *Sales by agent* with sales, returns, profit and commission.
 - Migration 0127 (`tables_.price_group_id`, `tables_.agent_id`, index on `documents.commission_agent_id`). No new permission. Tests: `tests/qr-menu-orders.test.ts`, `tests/commissions.test.ts`.
+
+## Product pictures — 2027-01-02 — docs/modules/products.md
+- Edit product › *Picture*: add, change or remove a product's picture (website only). It is saved at once, apart from the rest of the form, so prices and stock settings are not touched.
+- Shown on the products list, stock list, QR menu and online store (unless those have a picture of their own). No migration, no new permission. Tests: `tests/product-picture.test.ts`.
