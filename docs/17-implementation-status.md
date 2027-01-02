@@ -894,6 +894,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Order cards and lists leave out items at quantity 0 (taken off, or cancelled by the kitchen).
 - No migration, no new permission. Tests: `tests/pos-orders-db.test.ts`.
 
+## Error screen says why — 2027-01-01
+- `src/app/(app)/error.tsx` no longer blames access or the plan for every fault. Four cases: the website was updated while the screen was open (*The app was updated*, last entry not saved, Reload), no permission, read-only plan, anything else (*Something went wrong*).
+- Refusals reach the browser as the error's `digest` (`src/lib/refusal.ts`, set on `ForbiddenError` / `ReadOnlyError`). No migration, no new permission. Tests: `tests/error-screen.test.ts`.
+
 ## POS: price choice for every customer — 2027-01-01 — docs/modules/pricing.md
 - Simple POS: the price row under the customer shows for walk-ins too, with every price group (`pos.change_price_group`). A walk-in starts on the normal price, a customer on their own group. Classic: "Default price" now reads "Normal price".
 - An order now keeps the price group it was taken on (it was not stored before), and a POS bill or an order on the normal price stays normal for a customer with a price group, so Edit, a kept bill and "You saved" are right.
