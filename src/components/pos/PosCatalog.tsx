@@ -20,6 +20,7 @@ export const PosCatalog = memo(function PosCatalog({
   items,
   draftId,
   catalog,
+  empty,
   cat,
   setCat,
   variantsOf,
@@ -37,6 +38,8 @@ export const PosCatalog = memo(function PosCatalog({
   items: Item[];
   draftId: number | null;
   catalog: Catalog;
+  /** What to say when no tile matches: still looking on the server, a hint to type more, or nothing matches. */
+  empty: "looking" | "hint" | "none";
   cat: number | null | "featured";
   setCat: (c: number | null | "featured") => void;
   /** core item variation id → its variants */
@@ -170,7 +173,7 @@ export const PosCatalog = memo(function PosCatalog({
           );
         })}
         {hasMore && <div ref={sentinelRef} className="col-span-full h-10" aria-hidden />}
-        {items.length === 0 && <div className="col-span-full py-10 text-center text-[14px] text-ink-soft">{catalog.more ? "No products match yet — looking through all items…" : "No products match."}</div>}
+        {items.length === 0 && <div className="col-span-full py-10 text-center text-[14px] text-ink-soft">{empty === "looking" ? "No products match yet — looking through all items…" : empty === "hint" ? "Not every item is listed here — search or scan to find the rest." : "No products match."}</div>}
         {catalog.more && !hasMore && items.length > 0 && cat == null && <div className="col-span-full py-3 text-center text-[13px] text-ink-soft">Not every item is listed here — search or scan to find the rest.</div>}
       </div>
     </section>
