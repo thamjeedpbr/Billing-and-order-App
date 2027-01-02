@@ -159,6 +159,8 @@ Mock-up: `docs/mockups/ai-side-panel.html`. Code: `components/shell/AiAssistant.
 
 **Actions added:** price credit and debit notes, wallet withdrawal, journal entries, opening stock, adding serials, sending items to scales, delivering an order, marking kitchen items served, production batches from a recipe, van rounds (start, stop, end), loyalty adjustment, feedback follow-up, repair (change a line, discount, order parts, timer, whole batch), rental (take money, add item or add-on, bill so far), used devices (list for sale, add cost), attendance. **Reads added:** prices, recipes, production plans, parts to order, lanes, a trip, feedback, loyalty balance, journals.
 
+**Recipes and profit (2027-01-02):** `recipes.create`, `recipes.update` (with the preparation instructions and the recipe's own kitchen slip switch), `recipes.list` by product, `products.profit`. The shop-wide print switch stays a setting, so it is changed in the app only.
+
 **Still not offered, on purpose:** what "Not offered on purpose" under Changes lists, plus commission payout.
 
 **Fixed on the way:** `used_devices.update` offered the seller's ID-proof fields; many optional fields were described as required, so assistants asked for things nobody needs.

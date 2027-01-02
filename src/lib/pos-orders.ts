@@ -19,13 +19,15 @@ export const posOrdersSchema = z.object({
   kot: z.enum(["off", "kitchen", "counter"]),
   /** what the slip at this counter lists */
   kotItems: z.enum(["kitchen", "all"]),
+  /** the recipe's preparation instructions under each item on every kitchen slip; a recipe can opt out of it */
+  kotInstructions: z.boolean().default(false),
   /** the bill once the money is taken */
   afterPay: z.enum(["always", "ask", "never"]),
   weigh: z.enum(["weight", "always", "never"]),
 });
 export type PosOrders = z.infer<typeof posOrdersSchema>;
 
-export const DEFAULT_POS_ORDERS: PosOrders = { button: "off", printBill: true, heading: "Order bill", qr: false, kot: "kitchen", kotItems: "kitchen", afterPay: "always", weigh: "weight" };
+export const DEFAULT_POS_ORDERS: PosOrders = { button: "off", printBill: true, heading: "Order bill", qr: false, kot: "kitchen", kotItems: "kitchen", kotInstructions: false, afterPay: "always", weigh: "weight" };
 
 /** What is saved, with the defaults for anything missing or no longer valid. */
 export function posOrdersOf(settings: Record<string, unknown> | null | undefined): PosOrders {

@@ -33,7 +33,7 @@ import { deliverOrder, markDelivered } from "@/lib/services/sales-orders";
 import { debitNoteAction, priceCreditAction } from "@/lib/services/notes";
 import { walletWithdraw } from "@/lib/services/wallet";
 import { createJournal } from "@/lib/services/accounts";
-import { getRecipe, saveProduction } from "@/lib/services/manufacturing";
+import { getRecipe, saveProduction, saveRecipe } from "@/lib/services/manufacturing";
 import { endTrip, markStop, startTrip } from "@/lib/services/trips";
 import { addSerialsToStock } from "@/lib/services/serial-actions";
 import { adjustLoyaltyAction } from "@/app/(app)/loyalty/actions";
@@ -114,7 +114,7 @@ function patch(o: {
   load: (s: Session, id: number) => Promise<Record<string, unknown> | null>;
   merge?: (current: Record<string, unknown>, change: Record<string, unknown>) => Record<string, unknown>;
   save: (id: number, full: Record<string, unknown>) => Promise<ActionResult<unknown>>;
-  ref: (id: number) => string;
+  /** null: fetch can't open this kind of record */ ref: (id: number) => string | null;
 }): CatalogEntry {
   const hide = o.hide ?? [];
   return {
@@ -133,7 +133,7 @@ function patch(o: {
     run: async (s, input) => {
       const id = Number(input[o.idKey]);
       const current = await o.load(s, id);
-      if (!current) return { error: `No such record (${o.ref(id)}) that you can see. Find it with search first.` };
+      if (!current) return { error: `No such record (${o.ref(id) ?? id}) that you can see. Find it with search first.` };
       const change = omit(input, [o.idKey]);
       if (!Object.keys(change).length) return { error: "Nothing to change: give the fields to change." };
       const full = (o.merge ?? mergeOneLevel)(current, change);
@@ -272,6 +272,21 @@ const PRODUCTION = z.object({
   notes: z.string().trim().max(1000).optional(),
 });
 
+/** A recipe as saveRecipe takes it, from what is stored (recipes.update keeps what isn't mentioned). */
+async function recipeInput(s: Session, id: number) {
+  const r = await getRecipe(id, s);
+  if (!r) return null;
+  const n = (v: string) => Number(v);
+  return {
+    name: r.name, costAllocation: r.costAllocation, productionCostType: r.productionCostType, productionCost: n(r.productionCost), instructions: r.instructions, printInstructions: r.printInstructions, isActive: r.isActive,
+    outputs: r.outputs.map((o) => ({ variationId: o.variationId, quantity: n(o.quantity), costSharePercent: n(o.costSharePercent), isPrimary: o.isPrimary, isDefaultForVariation: o.isDefaultForVariation, unitId: o.unitId, unitMultiplier: n(o.unitMultiplier) })),
+    ingredientGroups: r.groups.map((g) => ({ id: g.id, name: g.name, description: g.description })),
+    ingredients: r.ingredients.map((i) => ({ variationId: i.variationId, quantity: n(i.quantity), wastePercent: n(i.wastePercent), groupId: i.groupId, unitId: i.unitId, unitMultiplier: n(i.unitMultiplier) })),
+  };
+}
+/** Set by the service or only used by the screen's own rows. */
+const RECIPE_HIDDEN = ["ingredientGroups", ...["productId", "unitId", "unitMultiplier"].flatMap((k) => [`outputs.${k}`, `ingredients.${k}`]), "ingredients.groupId"];
+
 export const WRITES: CatalogEntry[] = [
   // customers & suppliers
   entryOf(createContact as Fn, "contacts.create", {
@@ -383,6 +398,11 @@ export const WRITES: CatalogEntry[] = [
   write({ name: "kitchen.mark_served", fn: markDelivered as Fn, ref: (_d, i) => `sales_order:${i.id}`, description: "Mark a billed kitchen order (id) as served." }),
 
   // manufacturing
+  write({ name: "recipes.create", fn: saveRecipe as Fn, module: "manufacturing", permission: ["manufacturing.recipe.create"], hide: ["id", ...RECIPE_HIDDEN],
+    description: "Write a recipe: name, outputs [{variationId, quantity}] = what one batch makes, ingredients [{variationId, quantity, wastePercent}] = what goes into it, instructions = how to prepare it in short steps (optional), printInstructions = print those on the kitchen slip (true unless said). With several outputs give each costSharePercent (together 100) and isPrimary on one, or costAllocation by_sale_value. productionCost = labour, gas, packing for a batch. Variation ids come from products.list / fetch. A product that takes its stock from another one can't be an output." }),
+  patch({ name: "recipes.update", module: "manufacturing", permission: ["manufacturing.recipe.update"], idKey: "recipeId", schema: actionMeta(saveRecipe)!.schema, hide: ["id", ...RECIPE_HIDDEN],
+    description: "Change a recipe (recipes.list): its preparation instructions, printInstructions (its own kitchen slip switch), isActive, name, costs, or what goes in and comes out. outputs and ingredients replace the whole list, so send every row, not only the changed one.",
+    load: recipeInput, save: (rid, full) => saveRecipe({ ...full, id: rid } as never) as Promise<ActionResult<unknown>>, ref: () => null }),
   {
     name: "productions.create", kind: "write", module: "manufacturing", permission: ["manufacturing.production.create"], raw: true, input: PRODUCTION as unknown as ZodType<Record<string, unknown>>,
     description: "Make a batch from a recipe (recipes.list): recipeId, locationId, batches (1 = the recipe once), docDate. status final takes the ingredients out and puts the product in stock now; draft saves it to finish in the app. made [{variationId, quantity, wasted}] gives what really came out when it differs from the recipe.",

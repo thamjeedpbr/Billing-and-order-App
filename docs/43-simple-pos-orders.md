@@ -68,6 +68,7 @@ Stored in `businesses.settings.pos.orders`, `settings.pos.require_register` and 
 | Heading on the order bill | text | Order bill |
 | QR code to pay on the order bill | on / off; uses the branch's UPI ID | off |
 | Kitchen slip (KOT) | Off · Kitchen's own printer · This counter's printer, after the order bill | Kitchen's own printer |
+| Print the preparation instructions | On · Off: the recipe's *How to prepare* under each item on every kitchen slip (shown when Manufacturing is on) | Off |
 | What goes on the kitchen slip | Kitchen items only · Every item | Kitchen items only |
 | Print the bill after payment | Always · Ask · Never (More on a device can still change it) | Always |
 | Weigh button on orders | Only for items sold by weight · Always · Never | Only for items sold by weight |

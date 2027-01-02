@@ -34,10 +34,13 @@ const recipeSchema = z.object({
   costAllocation: z.enum(["manual_percent", "by_sale_value", "primary_only"]).default("manual_percent"),
   productionCostType: z.enum(["fixed", "percentage", "per_unit"]).default("fixed"),
   productionCost: z.coerce.number().min(0).default(0),
-  instructions: z.string().trim().optional().nullable(),
+  instructions: z.string().trim().max(5000).optional().nullable(),
+  /** print the instructions on the kitchen's slip; left out = as it was (a new recipe: yes) */
+  printInstructions: z.boolean().optional(),
   isActive: z.boolean().default(true),
   outputs: z.array(z.object({
-    productId: z.coerce.number().int(),
+    /** follows the variation: the service sets it, whatever is sent */
+    productId: z.coerce.number().int().default(0),
     variationId: z.coerce.number().int(),
     quantity: z.coerce.number().positive("Batch output quantity must be greater than 0"),
     unitId: z.coerce.number().int().optional().nullable(),
@@ -53,7 +56,8 @@ const recipeSchema = z.object({
   })).default([]),
   ingredients: z.array(z.object({
     groupId: z.coerce.number().int().optional().nullable(),
-    productId: z.coerce.number().int(),
+    /** follows the variation: the service sets it, whatever is sent */
+    productId: z.coerce.number().int().default(0),
     variationId: z.coerce.number().int(),
     quantity: z.coerce.number().positive("Ingredient quantity must be greater than 0"),
     unitId: z.coerce.number().int().optional().nullable(),
@@ -204,6 +208,7 @@ export const saveRecipe = action({
           ingredientsCost: s4(ingredientsCost),
           batchCost: s4(batchCost),
           instructions: input.instructions || null,
+          ...(input.printInstructions === undefined ? {} : { printInstructions: input.printInstructions }),
           isActive: input.isActive,
           updatedAt: new Date(),
         }).where(eq(s.recipes.id, recipeId));
@@ -222,6 +227,7 @@ export const saveRecipe = action({
           ingredientsCost: s4(ingredientsCost),
           batchCost: s4(batchCost),
           instructions: input.instructions || null,
+          printInstructions: input.printInstructions ?? true,
           isActive: input.isActive,
           createdBy: session.user.id,
         }).returning({ id: s.recipes.id });
@@ -283,8 +289,24 @@ export const saveRecipe = action({
       }
 
       revalidatePath("/manufacturing/recipes");
+      revalidatePath("/products/[id]/recipe", "page");
       return { id: recipeId, name: input.name };
     });
+  },
+});
+
+/** The preparation text alone, and whether it prints for the kitchen: the quick box on a product's Recipe page. */
+export const saveRecipeInstructions = action({
+  schema: z.object({ id: z.coerce.number().int().positive(), instructions: z.string().trim().max(5000).nullable(), printInstructions: z.boolean() }),
+  permission: "manufacturing.recipe.update",
+  run: async ({ id, instructions, printInstructions }, session) => {
+    const db = await getDb();
+    const done = await db.transaction((tx) => tx.update(s.recipes).set({ instructions: instructions || null, printInstructions, updatedAt: new Date() })
+      .where(and(eq(s.recipes.id, id), eq(s.recipes.businessId, session.business!.id), isNull(s.recipes.deletedAt))).returning({ id: s.recipes.id }));
+    if (!done[0]) throw new AppError("Recipe not found");
+    revalidatePath("/manufacturing/recipes");
+    revalidatePath("/products/[id]/recipe", "page");
+    return { id };
   },
 });
 
@@ -311,6 +333,7 @@ export async function listRecipes(session: Session, filters: { search?: string; 
   if (filters.search?.trim()) {
     conds.push(ilike(s.recipes.name, `%${filters.search.trim()}%`));
   }
+  if (filters.productId) conds.push(sql`exists (select 1 from recipe_outputs ro where ro.recipe_id = ${s.recipes.id} and ro.product_id = ${filters.productId})`);
 
   const recipeList = await db.select().from(s.recipes).where(and(...conds)).orderBy(desc(s.recipes.id));
   if (!recipeList.length) return [];
@@ -351,11 +374,13 @@ export async function listRecipes(session: Session, filters: { search?: string; 
     outGroup.set(o.recipeId, list);
   });
 
+  const showCost = can(session, "manufacturing.recipe.view_cost");
   return recipeList.map((r) => {
     const outs = outGroup.get(r.id) || [];
     const primary = outs.find((o) => o.isPrimary) || outs[0] || null;
     return {
       ...r,
+      ...(showCost ? {} : { ingredientsCost: "", batchCost: "" }),
       primaryOutput: primary
         ? {
             productName: primary.productName,
@@ -396,6 +421,7 @@ export async function getRecipe(id: number, session: Session) {
       variationName: s.variations.name,
       unit: s.units.shortName,
       sellPriceInc: s.variations.sellPriceInc,
+      sellPriceExc: s.variations.sellPriceExc,
       purchasePriceExc: s.variations.purchasePriceExc,
     })
       .from(s.recipeOutputs)
@@ -420,6 +446,8 @@ export async function getRecipe(id: number, session: Session) {
       variationName: s.variations.name,
       unit: s.units.shortName,
       purchasePriceExc: s.variations.purchasePriceExc,
+      // a cut / prepared item has no price of its own to pay: factor × its raw product's rate (as the picker gives it)
+      stockFromRate: sql<string | null>`(select sv.purchase_price_exc * coalesce(nullif(${s.products.stockFromFactor}, 0), 1) from variations sv where sv.id = ${s.products.stockFromVariationId})`,
     })
       .from(s.recipeIngredients)
       .innerJoin(s.products, eq(s.products.id, s.recipeIngredients.productId))
@@ -431,7 +459,8 @@ export async function getRecipe(id: number, session: Session) {
 
   if (!can(session, "manufacturing.recipe.view_cost")) {
     for (const o of outputs) o.purchasePriceExc = "";
-    for (const i of ingredients) i.purchasePriceExc = "";
+    for (const i of ingredients) { i.purchasePriceExc = ""; i.stockFromRate = null; }
+    recipe.ingredientsCost = ""; recipe.batchCost = "";
   }
   return { ...recipe, outputs, groups, ingredients };
 }

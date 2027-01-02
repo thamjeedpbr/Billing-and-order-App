@@ -3,6 +3,7 @@ import type { Tx } from "./stock";
 import { AppError } from "@/lib/errors";
 import { qrLine } from "@/lib/print/escpos";
 import { displayTimeZone } from "@/lib/format";
+import { kitchenInstructions } from "./recipe-instructions";
 
 export async function enqueueJob(tx: Tx, opts: {
   businessId: number; locationId: number; printerId: number;
@@ -107,7 +108,7 @@ export function renderKot(ticket: {
   kind: string; // new | added | void | reprint
   stationName: string;
   promisedAt: Date | null;
-  lines: Array<{ name: string; quantity: string; unit: string; note: string | null; modifiers: string | null }>;
+  lines: Array<{ name: string; quantity: string; unit: string; note: string | null; modifiers: string | null; /** how to prepare it (the recipe's text) */ instructions?: string | null }>;
   serverName: string;
   createdAt: Date;
   width?: number; timeZone?: string;
@@ -165,6 +166,11 @@ export function renderKot(ticket: {
     
     if (l.note) {
       lines.push(`      Note: ${l.note}`);
+    }
+
+    if (l.instructions?.trim()) {
+      // blank lines and indents in the text only waste paper
+      for (const x of wrap(`How to prepare: ${l.instructions.trim()}`, WIDTH - 6)) if (x) lines.push(`      ${x}`);
     }
   }
   
@@ -303,9 +309,9 @@ export type KotKind = "new" | "added" | "void" | "reprint";
  */
 export async function queueKot(tx: Tx, ticketId: number, kind: KotKind, lineIds?: number[], /** ticket line → how much of it, when not the whole line (an order changed to fewer) */ amounts?: Record<number, string>): Promise<number | null> {
   const [t] = await tx.execute<{ business_id: number; location_id: number; created_at: Date; station: string; printer_id: number | null; chars: number | null;
-    token_no: string | null; order_type: string | null; promised_at: Date | null; table_name: string | null; server: string | null; tz: string | null }>(sql`
+    token_no: string | null; order_type: string | null; promised_at: Date | null; table_name: string | null; server: string | null; tz: string | null; settings: Record<string, unknown> | null; modules: Record<string, boolean> | null }>(sql`
     select kt.business_id, kt.location_id, kt.created_at, st.name as station, p.id as printer_id, p.chars_per_line as chars,
-      d.token_no, d.order_type, d.promised_at, tb.name as table_name, trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')) as server, b.time_zone as tz
+      d.token_no, d.order_type, d.promised_at, tb.name as table_name, trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')) as server, b.time_zone as tz, b.settings, b.enabled_modules as modules
     from kitchen_tickets kt
     join kitchen_stations st on st.id = kt.station_id
     left join printers p on p.id = st.printer_id and p.is_active and p.business_id = kt.business_id
@@ -315,17 +321,18 @@ export async function queueKot(tx: Tx, ticketId: number, kind: KotKind, lineIds?
     join businesses b on b.id = kt.business_id
     where kt.id = ${ticketId}`);
   if (!t?.printer_id) return null;
-  const lines = await tx.execute<{ id: number; name: string; quantity: string; unit: string | null; note: string | null; modifiers: unknown }>(sql`
-    select tl.id, coalesce(nullif(dl.description, ''), pr.name) as name, coalesce(tl.quantity, dl.quantity)::text as quantity, un.short_name as unit,
+  const lines = await tx.execute<{ id: number; name: string; quantity: string; unit: string | null; note: string | null; modifiers: unknown; variation_id: number | null }>(sql`
+    select tl.id, dl.variation_id, coalesce(nullif(dl.description, ''), pr.name) as name, coalesce(tl.quantity, dl.quantity)::text as quantity, un.short_name as unit,
       dl.kitchen_note as note, dl.modifiers
     from kitchen_ticket_lines tl join document_lines dl on dl.id = tl.document_line_id
     left join products pr on pr.id = dl.product_id left join units un on un.id = dl.unit_id
     where tl.ticket_id = ${ticketId} and ${kind === "void" ? sql`tl.id in ${lineIds?.length ? lineIds : [0]}` : sql`tl.status not in ('voided', 'moved')`}
     order by tl.id`);
   if (!lines.length) return null;
+  const prepare = kind === "void" ? null : await kitchenInstructions(tx, { id: Number(t.business_id), settings: t.settings, enabledModules: t.modules }, lines.map((l) => Number(l.variation_id ?? 0)));
   const text = renderKot({
     tokenNo: t.token_no, orderType: t.order_type, tableName: t.table_name, kind, stationName: t.station, promisedAt: t.promised_at ? new Date(t.promised_at) : null,
-    lines: lines.map((l) => ({ name: l.name, quantity: amounts?.[Number(l.id)] ?? l.quantity, unit: l.unit ?? "", note: l.note, modifiers: l.modifiers == null ? null : JSON.stringify(l.modifiers) })),
+    lines: lines.map((l) => ({ name: l.name, quantity: amounts?.[Number(l.id)] ?? l.quantity, unit: l.unit ?? "", note: l.note, modifiers: l.modifiers == null ? null : JSON.stringify(l.modifiers), instructions: prepare?.get(Number(l.variation_id)) ?? null })),
     serverName: t.server || "-", createdAt: kind === "new" || kind === "added" ? new Date(t.created_at) : new Date(), width: t.chars ?? 48, timeZone: t.tz ?? undefined,
   });
   return enqueueJob(tx, { businessId: Number(t.business_id), locationId: Number(t.location_id), printerId: Number(t.printer_id), kind: kind === "void" ? "void" : "kot",

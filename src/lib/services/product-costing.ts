@@ -3,6 +3,7 @@ import Decimal from "decimal.js";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { can, type Session } from "@/lib/auth/session";
+import { saleNetPerStockUnit } from "@/lib/reports/sql";
 import { myLocationsSql } from "@/lib/auth/locations";
 
 const D = (v: Decimal.Value | null | undefined) => new Decimal(v ?? 0);
@@ -36,7 +37,7 @@ export async function productProductionCosting(session: Session, productId: numb
   const recipes = await db.execute<{ id: number; name: string; qty: string; is_primary: boolean; is_default: boolean; unit: string | null }>(sql`
     select r.id, r.name, ro.quantity::text as qty, ro.is_primary, ro.is_default_for_variation as is_default, u.short_name as unit
     from recipe_outputs ro join recipes r on r.id = ro.recipe_id join products p on p.id = ro.product_id left join units u on u.id = p.unit_id
-    where r.business_id = ${bid} and ro.product_id = ${productId} and r.is_active
+    where r.business_id = ${bid} and ro.product_id = ${productId} and r.is_active and r.deleted_at is null
     order by ro.is_default_for_variation desc, ro.is_primary desc, r.name`);
 
   const outs = await db.execute<{ doc_id: number; line_id: number; doc_no: string | null; doc_date: string; location: string; meta: Record<string, unknown> | null; grand_total: string;
@@ -59,11 +60,11 @@ export async function productProductionCosting(session: Session, productId: numb
     from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id left join units u on u.id = p.unit_id
     where dl.document_id in (${sql.join(docIds.map((i) => sql`${i}`), sql`, `)}) and not dl.is_output
     order by dl.line_no`);
-  // what each batch's layer was sold for: allocation qty net of returns × the sale line's price per base unit
+  // what each batch's layer was sold for: allocation qty net of returns × what the sale line got per stock unit (a cut item's factor and the bill's discount counted)
   const sales = await db.execute<{ line_id: number; sold: string; revenue: string; cogs: string }>(sql`
     select sl.source_line_id as line_id,
       coalesce(sum(a.quantity - a.qty_returned), 0)::text as sold,
-      coalesce(sum((a.quantity - a.qty_returned) * dl.unit_price_exc / nullif(dl.unit_multiplier, 0)), 0)::text as revenue,
+      coalesce(sum((a.quantity - a.qty_returned) * ${saleNetPerStockUnit("dl", "d")}), 0)::text as revenue,
       coalesce(sum((a.quantity - a.qty_returned) * a.unit_cost), 0)::text as cogs
     from stock_layers sl join stock_layer_allocations a on a.layer_id = sl.id join document_lines dl on dl.id = a.document_line_id join documents d on d.id = dl.document_id
     where sl.source_line_id in (${sql.join(lineIds.map((i) => sql`${i}`), sql`, `)}) and d.type = 'sale' and d.status = 'final'

@@ -113,6 +113,9 @@ Scope here is **only** the order → kitchen → ready → served loop with auto
   `/api/print/run` every 2 s, as the desktop shell does).
 - **Not yet:** USB printers (use a network printer), Malayalam / ₹ on raw tickets (code page), station reassignment slips, Bluetooth Low Energy-only printers (BLE, no serial port).
 
+#### Preparation instructions (2027-01-02)
+Settings › POS settings › *Print the preparation instructions* prints the recipe's *How to prepare* under each item, on the station's printer and on the counter's kitchen slip. Off by default; each recipe can be left out on its own (modules/manufacturing.md § How to prepare).
+
 ### 3a. Printer for this counter (POS receipts, 2026-12-10)
 Each POS counter remembers where its receipts go. Set it at POS › Screens › **Printer for this counter** (Simple: MORE) or Settings › Printers, with Test print.
 

@@ -63,7 +63,7 @@ const TITLES: Record<string, [title: string, button?: string]> = {
   "payments.receive": ["Receive payment", "Record payment"], "payments.pay": ["Make payment", "Record payment"], "payments.refund": ["Refund", "Record refund"], "payments.voucher": ["Money voucher", "Post"], "wallet.top_up": ["Add to wallet"], "wallet.withdraw": ["Give wallet money back"], "journals.create": ["Journal entry", "Post journal"],
   "expenses.create": ["New expense", "Save expense"], "expenses.update": ["Change an expense"], "expenses.pay": ["Pay an expense", "Record payment"],
   "stock.adjust": ["Stock adjustment", "Post adjustment"], "stock.transfer": ["Stock transfer"], "stock.transfer_send": ["Send a transfer", "Send"], "stock.transfer_receive": ["Receive a transfer", "Receive"], "stock.opening": ["Opening stock", "Post opening stock"], "serials.add": ["Add IMEI / serial numbers"],
-  "sales_orders.create": ["New order", "Save order"], "sales_orders.confirm": ["Confirm an order", "Confirm"], "sales_orders.deliver": ["Hand over an order", "Mark delivered"], "productions.create": ["New production", "Make batch"],
+  "sales_orders.create": ["New order", "Save order"], "sales_orders.confirm": ["Confirm an order", "Confirm"], "sales_orders.deliver": ["Hand over an order", "Mark delivered"], "productions.create": ["New production", "Make batch"], "recipes.create": ["New recipe", "Save recipe"], "recipes.update": ["Change a recipe"],
   "repairs.create": ["New repair job", "Create job"], "repairs.update": ["Change a repair job"], "repairs.set_status": ["Move a repair job on"], "repairs.assign": ["Assign a technician"], "repairs.transfer": ["Transfer to another branch", "Transfer"], "repairs.add_part": ["Add to a repair job", "Add"], "repairs.take_advance": ["Advance on a repair job", "Take advance"], "repairs.deliver": ["Deliver and bill", "Deliver & bill"], "repairs.claim_warranty": ["Claim warranty", "Save claim"], "repairs.batch_deliver": ["Deliver all ready", "Deliver & bill all"], "repair_prices.set": ["Repair prices", "Save prices"], "repair_prices.set_issue": ["Repair issue"],
   "rentals.create": ["New rental", "Save rental"], "rentals.confirm": ["Confirm a rental", "Confirm"], "rentals.hand_over": ["Hand over a rental", "Hand over"], "rentals.extend": ["Extend a rental", "Extend"], "rentals.take_back": ["Take back a rental", "Take back"], "rentals.settle": ["Bill and settle a rental", "Bill & settle"],
   "used_devices.buy": ["Buy a used device", "Save buy"], "used_devices.update": ["Change a used device"], "used_devices.pay_seller": ["Pay the seller", "Pay"], "leave.book": ["Book leave"], "leave.ask": ["Ask for leave", "Send request"], "leave.decide": ["Leave request"], "reminders.add": ["New HR reminder"],
@@ -76,7 +76,7 @@ const LABELS: Record<string, string> = {
   accessoriesIn: "Handed in with", promisedAt: "Promised", chargeTypeId: "Charge", to: "New status", kind: "Kind", entityType: "Person or business", taxNumber: "Tax number", hsnCode: "HSN code", taxCategoryId: "Tax", technicianId: "Technician", expenseCategoryId: "What for", assetLedgerId: "Fixed asset", reasonId: "Reason",
   receiveNow: "Stock is here now", payNow: "Paid now", refundNow: "Refund money now", resalable: "Can be sold again", payments: "Payments", lines: "Items", devices: "Items", variations: "Prices", changes: "Prices", defaults: "Default charges", models: "Prices by model", rows: "Rows", advance: "Advance", charges: "Charges", items: "Items",
   drKey: "Debit", crKey: "Credit", priceMode: "Price is", waUpdates: "WhatsApp updates", manageStock: "Track stock", isActive: "Active", alertQuantity: "Warn me below", creditLimit: "Credit limit", discountValue: "Discount", shippingCharges: "Delivery charge", every_job: "On every new job", new_name: "New name", used_for: "Used for",
-  otherCharges: "Other charges", claimedOn: "Claimed on", workDone: "What was done", newJob: "Keep it for repair (makes a new warranty job)", deviceType: "Kind of item", taxAmount: "Tax", serialId: "Unit", lineId: "Line", bookingId: "Item", recipeId: "Recipe", batches: "Batches", made: "What came out", dir: "Clock", userIds: "Staff", userId: "Staff member", startAt: "From", endAt: "Until", restockingFee: "Restocking fee", brandId: "Brand", categoryId: "Category", unitId: "Unit",
+  otherCharges: "Other charges", claimedOn: "Claimed on", workDone: "What was done", newJob: "Keep it for repair (makes a new warranty job)", deviceType: "Kind of item", taxAmount: "Tax", serialId: "Unit", lineId: "Line", bookingId: "Item", recipeId: "Recipe", instructions: "How to prepare", printInstructions: "Print on the kitchen slip", outputs: "What comes out", ingredients: "What goes in", wastePercent: "Waste %", costSharePercent: "Share of cost %", isPrimary: "Main product", isDefaultForVariation: "Use this recipe first", costAllocation: "Split the cost", productionCostType: "Production cost is", batches: "Batches", made: "What came out", dir: "Clock", userIds: "Staff", userId: "Staff member", startAt: "From", endAt: "Until", restockingFee: "Restocking fee", brandId: "Brand", categoryId: "Category", unitId: "Unit",
 };
 const SUPPLIER = /^(purchases|payments\.pay)/;
 const words = (k: string) => { const x = k.replace(/Id$/, "").replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
@@ -97,6 +97,7 @@ export const SHOW: Record<string, string[]> = {
   "stock.adjust": ["locationId", "reasonId", "docDate", "lines", "notes"], "stock.transfer": ["fromLocationId", "toLocationId", "docDate", "lines", "notes"],
   "sales_orders.create": ["contactId", "locationId", "orderType", "promisedAt", "lines.variationId", "lines.quantity", "lines.unitPrice", "lines", "payments", "notes"],
   "rentals.create": ["contactId", "locationId", "startAt", "endAt", "lines", "notes"], "used_devices.buy": ["locationId", "imei", "brand", "model", "storage", "colour", "grade", "price", "seller.name", "seller.mobile", "askingPrice", "pay.amount", "pay.paymentMethodId"],
+  "recipes.create": ["name", "outputs.variationId", "outputs.quantity", "outputs", "ingredients.variationId", "ingredients.quantity", "ingredients.wastePercent", "ingredients", "productionCost", "instructions", "printInstructions"],
   "productions.create": ["recipeId", "locationId", "batches", "docDate", "status", "notes"],
 };
 /** Optional in the schema only because it falls back to 0: a bill must not go out free by accident. */
@@ -112,7 +113,7 @@ const USER_KEYS = new Set(["userId", "userIds", "forUserId", "expenseForUserId",
 const DATETIME = new Set(["promisedAt", "startAt", "endAt", "returnedAt", "deliveredAt", "receivedAt", "pickupAt", "upTo"]);
 const DATE = /(date|day)$|^(paidAt|claimedOn|dueOn|expectedAt|date|nextAt|intakeWarrantyUntil|warrantyUntil|dob|purchases\.receivedAt)$/i;
 const MONEY = /price|amount|cost|charge|estimate|deposit|creditLimit|openingBalance|fee$/i;
-const LONG = /^(notes|note|description|remarks|narration|reason|staffNote|workDone)$/;
+const LONG = /^(notes|note|description|remarks|narration|reason|staffNote|workDone|instructions)$/;
 
 type J = { type?: string | string[]; enum?: string[]; anyOf?: J[]; properties?: Record<string, J>; required?: string[]; items?: J; additionalProperties?: J | boolean; default?: unknown; const?: unknown };
 /** The non-null side of a nullable schema. */
@@ -305,7 +306,7 @@ async function field(c: Ctx, k: string, j: J, v: unknown, was: unknown, now: Rec
   const old = changed || (now && MONEY.test(k) && was != null) ? { was: empty(was) ? "—" : plain(was) } : {};
   if (DATE.test(k) || DATE.test(`${c.e.name.split(".")[0]}.${k}`)) return { ...base, t: "date", ...old, ...(k === "docDate" && !required && !now ? { hint: "Today if left empty" } : {}) };
   if (DATETIME.has(k)) return { ...base, t: "datetime", v: wallClock(base.v, c.tz), ...old };
-  if (MONEY.test(k) && !/Type$|Mode$/.test(k)) return { ...base, t: "money", v: plain(base.v), ...old };
+  if (MONEY.test(k) && !/Type$|Mode$|Percent$/.test(k)) return { ...base, t: "money", v: plain(base.v), ...old };
   if (isType(j, "number") || isType(j, "integer")) return { ...base, t: "number", v: plain(base.v), ...old };
   return { ...base, t: LONG.test(k) ? "long" : "text", v: String(base.v ?? ""), ...old };
 }

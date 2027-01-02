@@ -2211,6 +2211,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"business_addresses_host_uq\" ON \"business_addresses\" USING btree (\"host\");",
    "CREATE UNIQUE INDEX \"business_addresses_business_kind_uq\" ON \"business_addresses\" USING btree (\"business_id\",\"kind\");"
   ]
+ },
+ {
+  "tag": "0125_classy_sleepwalker",
+  "when": 1798877552859,
+  "hash": "a3b105ed9d3ae17d692ad8d534472614e3c634ac4bbd1d414f0401625f913799",
+  "statements": [
+   "ALTER TABLE \"recipes\" ADD COLUMN \"print_instructions\" boolean DEFAULT true NOT NULL;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

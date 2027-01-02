@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, dateWindow, locScope, pick, n2 } from "@/lib/reports/sql";
+import { window, dateWindow, locScope, pick, n2, saleNetPerStockUnit } from "@/lib/reports/sql";
 import { getPlan } from "@/lib/services/planning";
 import { planVariance } from "@/lib/services/plan-variance";
 
@@ -14,7 +14,7 @@ import { planVariance } from "@/lib/services/plan-variance";
  * the recipe's production cost, split between outputs by cost share); its raw-material part is Σ input line_total ×
  * (output line_total / production grand_total). What a batch sold for comes from `stock_layer_allocations` on the
  * layer the batch received (stock_layers.source_line_id = the output line), net of returns, priced at the sale
- * line's `unit_price_exc` per base unit — the same revenue the "Profit by item" report uses.
+ * line's net price per stock unit (a cut item's factor and the bill's discount counted) — the same revenue the "Profit by item" report uses.
  */
 
 const bidOf = (s: Session) => s.business!.id;
@@ -36,7 +36,7 @@ const BATCHES = (session: Session, f: ReportFilters) => sql`
     coalesce((select sum(sl.qty_remaining) from stock_layers sl where sl.source_line_id = b.line_id), 0) as remaining
   from b left join lateral (
     select sum(a.quantity - a.qty_returned) as sold,
-      sum((a.quantity - a.qty_returned) * sdl.unit_price_exc / nullif(sdl.unit_multiplier, 0)) as revenue,
+      sum((a.quantity - a.qty_returned) * ${saleNetPerStockUnit("sdl", "sd")}) as revenue,
       sum((a.quantity - a.qty_returned) * a.unit_cost) as cogs
     from stock_layers sl join stock_layer_allocations a on a.layer_id = sl.id join document_lines sdl on sdl.id = a.document_line_id join documents sd on sd.id = sdl.document_id
     where sl.source_line_id = b.line_id and sd.type = 'sale' and sd.status = 'final'

@@ -19,7 +19,7 @@ export default async function PosSettingsPage() {
   return (
     <div>
       <PageHeader title="POS settings" subtitle="For the whole shop, on the Simple and the Classic POS" />
-      <PosSettingsForm initial={{ orders: posOrdersOf(b.settings as Record<string, unknown>), requireRegister: registerRequired(b.settings as Record<string, unknown>), dayStart: dayStartOf(b) }} india={india} kitchen={!!b.enabledModules?.kitchen} noUpi={noUpi} allNoUpi={shops.length > 0 && noUpi.length === shops.length} />
+      <PosSettingsForm initial={{ orders: posOrdersOf(b.settings as Record<string, unknown>), requireRegister: registerRequired(b.settings as Record<string, unknown>), dayStart: dayStartOf(b) }} india={india} kitchen={!!b.enabledModules?.kitchen} recipes={!!b.enabledModules?.manufacturing} noUpi={noUpi} allNoUpi={shops.length > 0 && noUpi.length === shops.length} />
     </div>
   );
 }

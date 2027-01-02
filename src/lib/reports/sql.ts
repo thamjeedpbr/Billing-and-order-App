@@ -26,6 +26,22 @@ export function window(f: ReportFilters, col: SQL | string): SQL {
 /** Money only (alias `p` on payments): a bill paid with loyalty points brought nothing in (modules/loyalty.md §7a). */
 export const REAL_MONEY = sql`not exists (select 1 from payment_methods lm where lm.id = p.payment_method_id and lm.kind = 'loyalty')`;
 
+/**
+ * What one unit of a sale line took out of stock, in the units its batches are kept in. Normally the line's pack size;
+ * a cut / prepared item takes factor × from another product ("stock comes from"), which only its stock movement knows.
+ * An allocation's quantity divided by this is the quantity sold, so price × that is its true share of the line.
+ */
+export const lineStockUnits = (line: string): SQL => { const l = sql.raw(line); return sql`coalesce((select -sum(mu.quantity) / nullif(${l}.quantity, 0) from stock_movements mu
+  where mu.document_line_id = ${l}.id and mu.type = 'sale' having sum(mu.quantity) < 0), nullif(${l}.unit_multiplier, 0))`; };
+
+/**
+ * What one stock unit of a sale line was sold for: before tax, after the line's own discount and its share of the
+ * bill's discount. `line` / `doc` are the aliases of document_lines and documents.
+ */
+export const saleNetPerStockUnit = (line: string, doc: string): SQL => { const l = sql.raw(line), d = sql.raw(doc); return sql`(${l}.unit_price_exc / ${lineStockUnits(line)}) * (1 - coalesce(
+  (${d}.discount_amount - case when ${d}.discount_amount > 0 then greatest(coalesce((select sum(x.quantity * x.unit_tax) from document_lines x where x.document_id = ${d}.id), 0) - ${d}.tax_amount, 0) else 0 end)
+  / nullif((select sum(x.quantity * x.unit_price_exc) from document_lines x where x.document_id = ${d}.id), 0), 0))`; };
+
 /** Same for a plain `date` column (due_date, expiry_date). */
 export function dateWindow(f: ReportFilters, col: string): SQL {
   const c = sql.raw(col);

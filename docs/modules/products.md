@@ -20,6 +20,8 @@ Reference: `ProductController`, `products`, `variations`, `product_variations`, 
 - **Name in Arabic** (`products.name_ar`, migration 0088): a box under Product name, shown when the business is in an Arabic-speaking country (`ARABIC_COUNTRIES`, lib/tax-system.ts) or the product already has one. Printed under the name on A4 and 80 mm bills there (only while the bill line keeps the product's name — a typed-over line name prints alone), added to the ZATCA line name as "Name / الاسم", shown on the product page, and matched by every product search (product list, POS — on screen and on the server —, purchases, price update, labels, counter purchase / production, lookups). Import column `name_ar`. Network (ESC/POS text) receipts don't print it yet.
 - **Quick add** — from POS/purchase line: name, unit, price, tax → creates single product with default variation.
 
+**Recipe and profit (2027-01-02):** the product page shows *Profit on one sale* (also for the products that take their stock from this one) to people with `product.view_purchase_price` and `report.profit_loss`. With Manufacturing on, the *Recipe* button (key R) opens the product's recipe (modules/manufacturing.md).
+
 ## Variants
 A single product can carry **variants**: types of the same item that staff need to tell apart, e.g. *Broiler fresh meat* → *Alpha*, *Shawai*. They are variations of the product with `base_variation_id` pointing at its core item (the DEFAULT variation).
 - **Naming:** sold, printed and shown on the KDS as `Product - Variant` ("Broiler - Alpha"). The core item can still be sold on its own ("Broiler").

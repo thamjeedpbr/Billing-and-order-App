@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, pick, userName, n2, optionRows, capRows, inList, dayDate, dayClock } from "@/lib/reports/sql";
+import { window, locScope, pick, userName, n2, optionRows, capRows, inList, dayDate, dayClock, lineStockUnits, saleNetPerStockUnit } from "@/lib/reports/sql";
 import { lastMonths } from "@/lib/reports/periods";
 import { localDate } from "@/lib/reports/range";
 
@@ -370,7 +370,7 @@ async function itemsReport(session: Session, f: ReportFilters): Promise<ReportRe
   const out = pick(f.params.out, ["sale", "all"] as const, "sale");
   const q = f.q ? `%${f.q}%` : "";
   const QTY = sql`(a.quantity - a.qty_returned)`;
-  const PRICE = sql`(cl.unit_price_inc / nullif(cl.unit_multiplier, 0))`;
+  const PRICE = sql`(cl.unit_price_inc / ${lineStockUnits("cl")})`;
   const { rows, all, truncated, whole } = await capRows(f, sql`
     select p.name || case when v.name = 'DEFAULT' then '' else ' - ' || v.name end as item, '/products/' || p.id as _phref,
       coalesce(v.sku, p.sku) as sku, coalesce(sl.lot_number, pl.lot_number) as lot,
@@ -382,7 +382,7 @@ async function itemsReport(session: Session, f: ReportFilters): Promise<ReportRe
       case when cd.type = 'sale' then ${PRICE} end as price,
       case when cd.type = 'sale' then ${QTY} * ${PRICE} end as amount,
       ${QTY} * a.unit_cost as cost,
-      case when cd.type = 'sale' then ${QTY} * (cl.unit_price_exc / nullif(cl.unit_multiplier, 0) - a.unit_cost) end as profit,
+      case when cd.type = 'sale' then ${QTY} * (${saleNetPerStockUnit("cl", "cd")} - a.unit_cost) end as profit,
       cl.note as note, cd.id as out_id
     from stock_layer_allocations a
     join stock_layers sl on sl.id = a.layer_id

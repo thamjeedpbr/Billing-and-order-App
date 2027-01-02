@@ -1,0 +1,1 @@
+ALTER TABLE "recipes" ADD COLUMN "print_instructions" boolean DEFAULT true NOT NULL;
