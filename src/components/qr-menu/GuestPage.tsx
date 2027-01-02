@@ -33,13 +33,11 @@ const deviceId = (k: string) => { const had = read<string>(k); if (typeof had ==
  * docs/41 §3a, §6 — the public page around the menu: remembers the scanned table for 4 hours (the installed menu opens
  * without one), takes the order and follows it, signs the guest in with a name and number (§6a), and offers to install.
  */
-export function GuestPage({ menu: given, table, link, token, businessId, install, order: shopAsks, me: signed, tz }: { menu: GuestMenuData; table: string | null; /** a shared link, not a table: its name is the shop's own business */ link: boolean; token: string; businessId: number; install: boolean; order: OrderAsk | null; /** signed in on this browser */ me: Me | null; tz: string }) {
+export function GuestPage({ menu: given, table, link, token, businessId, install, order: ask, me: signed, tz }: { menu: GuestMenuData; table: string | null; /** a shared link, not a table: its name is the shop's own business */ link: boolean; token: string; businessId: number; install: boolean; order: OrderAsk | null; /** signed in on this browser */ me: Me | null; tz: string }) {
   const router = useRouter();
   const [at, setAt] = useState<{ name: string; token: string; link: boolean } | null>(table ? { name: table, token, link } : null);
   const [useGroup, setUseGroup] = useState(true), menu = useMemo(() => pricedMenu(given, useGroup), [given, useGroup]);
-  // an order from a link is picked up: the shop needs to know by whom
-  const ask = useMemo(() => (shopAsks && at?.link ? { ...shopAsks, name: "must" as const, phone: "must" as const } : shopAsks), [shopAsks, at?.link]);
-  const seat = at && !at.link ? at.name : null, canSignIn = !!shopAsks && shopAsks.phone !== "off";
+  const seat = at && !at.link ? at.name : null, canSignIn = !!ask && ask.phone !== "off";
   const [how, setHow] = useState<"ask" | "ios" | null>(null);
   const [sheet, setSheet] = useState(false);
   const [view, setView] = useState<"menu" | "cart" | "me" | { order: string }>("menu");
@@ -177,7 +175,7 @@ export function GuestPage({ menu: given, table, link, token, businessId, install
         {push.offers === "stopped" && <span role="status">Offers stopped</span>}
       </GuestMenu>
       {view === "cart" && ask && at && <CartPanel vars={vars} table={seat} prices={menu.group ? (useGroup ? menu.group : "Normal price") : null} cart={cart} ask={ask} sym={menu.sym} signed={!!signed} remembers={canSignIn && ask.name !== "off"} onSignOut={signOut} who={who} setWho={(w) => { setWho(w); setError(null); }} pay={pay} setPay={setPay} busy={busy} error={error} onPlace={placeOrder} onBack={back} />}
-      {view === "me" && <AccountPanel vars={vars} token={token} sym={menu.sym} tz={tz} me={signed} who={typed} setWho={(w) => { setWho(w); setError(null); }} busy={busy} error={error} onSignIn={signIn} onSignOut={signOut} onOpen={openPast} onBack={back} />}
+      {view === "me" && ask && <AccountPanel vars={vars} country={ask.country} token={token} sym={menu.sym} tz={tz} me={signed} who={typed} setWho={(w) => { setWho(w); setError(null); }} busy={busy} error={error} onSignIn={signIn} onSignOut={signOut} onOpen={openPast} onBack={back} />}
       {open && <OrderPanel key={open.id} vars={vars} order={open} others={orders.filter((o) => o.id !== open.id)} now={now} stale={stale} busy={busy} error={error?.message ?? null} push={push} askOffers={ask?.offers ?? false} onStep={(b) => step(open.id, b)} onOpen={(id) => show({ order: id })} onBack={back} />}
       {sheet && how && view === "menu" && (
         <Sheet vars={vars} label="Install this menu" onClose={close}>
