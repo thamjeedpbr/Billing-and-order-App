@@ -113,6 +113,22 @@ Checked in the code: the product form already has them, in two ways, and both ar
 - **New code** makes the old one stop working, for a code that was photographed and misused.
 - Switched off: the page says the table isn't taking orders and to ask the staff.
 
+### 4a. Links to share
+
+Tables & codes › **Menu links** (`kind = 'link'`, permission `qr_menu.tables`): a link for WhatsApp, or a printed code without a name.
+
+- It may carry a **price group**, a **sales agent**, both, or neither. Its name is for the staff only.
+- With a price group the menu opens at that group's prices. The guest can switch between that group and **Normal price** at the
+  top, and also above the category bar when that is at the bottom. No other group is ever sent to the phone. Without one nothing about prices shows. An item
+  with no price in the group keeps its normal price.
+- The shop works the price out again when the order comes (`prices: 'group' | 'normal'`). The order, and its bill, get the
+  price group (if chosen) and the agent. The agent field shows only while sales agents are on (Settings › Sales agents & commission).
+- A price group or agent switched off later is left out; the link goes on at the normal prices.
+- A signed-in customer with a price group of their own (§6a) gets the link's prices while those are chosen; **Normal price** is then
+  their own price. Sign in shows on a link as on a table, and stays hidden while Phone number is Off.
+- Orders are for **pickup**: name and phone are always asked, 60 orders may wait (a table: 6), cash reads "Cash when you collect it".
+- Not built: home delivery with an address.
+
 ## 5. Settings (QR menu › Settings)
 
 | Setting | Choices | Default |
@@ -203,7 +219,7 @@ qr_menu_items        product_id, is_visible, title, description, image_key, sort
 qr_menu_slides       kind 'slide' | 'banner', image_key, title, link_type, link_ref, starts_on, ends_on, is_active, sort_order
 qr_menu_designs      name, version, source, clean jsonb, is_live, created_by (last 10 kept)
 qr_menu_categories   category_id, is_visible, title, sort_order
-tables_ (+)          kind 'table' | 'area', qr_token unique, qr_enabled, sort_order
+tables_ (+)          kind 'table' | 'area' | 'link', qr_token unique, qr_enabled, sort_order, price_group_id?, agent_id? (links)
 guest_devices        device_key (made by the phone), contact_id?, name, phone, platform, browser, last_order_at,
                      offers_at?, offers_text, offers_stopped_at?, last_offer_at?
 push_subscriptions   guest_device_id | user_id, endpoint unique per business, p256dh, auth, orders, repairs (what a staff device hears)

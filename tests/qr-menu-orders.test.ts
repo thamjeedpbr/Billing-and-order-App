@@ -197,6 +197,64 @@ const dbUrl = (name: string) => { const u = new URL(testUrl); u.pathname = `/${n
     void other;
   });
 
+  it("a menu link: its group's prices or the normal ones, its agent on the order, picked up", async () => {
+    await clear();
+    const bid = me.business.id, group = async (name: string, b = bid) => (await db.insert(s.priceGroups).values({ businessId: b, name }).returning())[0]!.id;
+    const whole = await group("Wholesale"), secret = await group("VIP secret"), foreign = await group("Foreign", other.business.id);
+    await db.insert(s.variationPrices).values([{ variationId: id.half, priceGroupId: whole, priceType: "percentage", value: "10" }, { variationId: id.full, priceGroupId: whole, priceType: "fixed", value: "250" }, { variationId: id.half, priceGroupId: secret, priceType: "fixed", value: "1" }]);
+    const [rahul] = await db.insert(s.users).values({ authUserId: crypto.randomUUID(), businessId: bid, username: "rahul", firstName: "Rahul" }).returning();
+    const agents = async (agentMode: string, on = true) => {
+      const [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, bid));
+      const v = { settings: { ...(b!.settings as object), commissions: { agentMode } }, enabledModules: { ...b!.enabledModules, commissions: on } };
+      await db.update(s.businesses).set(v).where(eq(s.businesses.id, bid)); Object.assign(me.business, v);
+    };
+    const save = (over = {}) => db.transaction((t) => svc.saveLinkTx(t, me, { id: null, name: "Rahul wholesale", locationId: id.loc, priceGroupId: whole, agentId: null, enabled: true, ...over }));
+    // agents off: none can be given to a link
+    await expect(save({ agentId: rahul!.id })).rejects.toThrow(/sales agent/);
+    await agents("selected_user");
+    await expect(save({ priceGroupId: foreign })).rejects.toThrow(/price group/); await expect(save({ name: "table 1" })).rejects.toThrow(/already/);
+    const made = await save({ agentId: rahul!.id }), link = made.token!, plain = (await save({ name: "Plain", priceGroupId: null })).token!;
+
+    const pub = await import("../src/lib/services/qr-menu-public");
+    const page = async (t: string) => { const p = await pub.guestPage(t); if (p?.kind !== "menu") throw new Error("closed"); return p; };
+    const seen = await page(link), choices = seen.menu.items.flatMap((i) => i.choices);
+    expect(seen.link).toBe(true); expect(seen.menu.group).toBe("Wholesale");
+    expect([id.half, id.full, id.tea].map((v) => Number(choices.find((c) => c.id === v)!.group))).toEqual([162, 250, 180]); // no price in the group = the normal one
+    expect(JSON.stringify(seen)).not.toMatch(/VIP secret|"agent/i);
+    for (const t of [plain, table]) { const p = await page(t); expect(p.menu.group).toBeNull(); expect(JSON.stringify(p.menu)).not.toMatch(/Wholesale|"group":"/); }
+
+    const who = { name: "Asha", phone: "9876511111" }, line = (price: string) => [{ id: id.half, qty: 2, note: "", price }];
+    expect(await refused(link, cart({ prices: "group", lines: line("162") }))).toMatchObject({ field: "name" }); // a link always asks who
+    const o = await placed(link, cart({ ...who, prices: "group", lines: line("162") })), d = await doc(o);
+    expect(o.table).toBeNull(); expect(Number(o.total)).toBe(324);
+    expect(d).toMatchObject({ orderType: "takeaway", priceGroupId: whole, commissionAgentId: rahul!.id, status: "draft" });
+    expect((await poll()).orders).toMatchObject([{ table: "Rahul wholesale", customer: "Asha", orderType: "takeaway" }]);
+    const normal = await doc(await placed(link, cart({ ...who, prices: "normal" }))); expect(normal).toMatchObject({ priceGroupId: null, commissionAgentId: rahul!.id }); expect(Number(normal.grandTotal)).toBe(360);
+    // signed in with a price group of their own: the link's prices while chosen, else their own; what is shown is what is charged
+    const mine = await group("Mine"), vip = { name: "Vimal", phone: "+919876522222", device: "device-vimal-00001" };
+    await db.insert(s.variationPrices).values({ variationId: id.half, priceGroupId: mine, priceType: "fixed", value: "150" });
+    await db.insert(s.contacts).values({ businessId: bid, kind: "customer", firstName: "Vimal", displayName: "Vimal", mobile: vip.phone, code: "C-VIMAL", priceGroupId: mine });
+    const his = await pub.guestPage(link, vip); if (his?.kind !== "menu") throw new Error("closed");
+    const { pricedMenu } = await import("../src/lib/qr-menu/rules"), half = (g: boolean) => pricedMenu(his.menu, g).items.flatMap((i) => i.choices).find((c) => c.id === id.half)!;
+    expect([half(true), half(false)].map((c) => [Number(c.price), !!c.special])).toEqual([[162, false], [150, true]]);
+    const byLink = await doc(await placed(link, cart({ ...vip, prices: "group", lines: line("162") }))), byOwn = await doc(await placed(link, cart({ ...vip, prices: "normal", lines: line("150") })));
+    expect(byLink).toMatchObject({ priceGroupId: whole, commissionAgentId: rahul!.id }); expect(Number(byLink.grandTotal)).toBe(324);
+    expect(byOwn).toMatchObject({ priceGroupId: mine, commissionAgentId: rahul!.id }); expect(Number(byOwn.grandTotal)).toBe(300); await clear();
+    // the group's price without asking for the group, or from a code that has none
+    expect(await refused(link, cart({ ...who, lines: line("162") }))).toMatchObject({ reload: true });
+    expect(await refused(table, cart({ prices: "group", lines: line("162") }))).toMatchObject({ reload: true });
+    await clear();
+
+    // agents off, or the group off: the link goes on without them
+    await agents("logged_in_user"); await db.update(s.priceGroups).set({ isActive: false }).where(eq(s.priceGroups.id, whole));
+    expect((await page(link)).menu.group).toBeNull();
+    expect(await doc(await placed(link, cart({ ...who, prices: "group" })))).toMatchObject({ priceGroupId: null, commissionAgentId: null }); await clear();
+    // what it carries may stay while it is switched off; off = closed
+    await save({ id: made.id, agentId: rahul!.id, enabled: false }); expect(await pub.guestPage(link)).toMatchObject({ kind: "closed", why: "link" });
+    expect((await refused(link, cart(who)))!.message).toMatch(/link/);
+    await expect(db.transaction((t) => svc.saveLinkTx(t, other, { id: made.id, name: "x", locationId: id.loc, priceGroupId: null, agentId: null, enabled: true }))).rejects.toThrow();
+  });
+
   it("rings on a shop's PC: a guest's order wakes the PCs, and the PC tells its own screens what came down", async () => {
     pinged.length = 0;
     const first = cart(); await placed(table, first); expect(pinged).toEqual([me.business.id]);

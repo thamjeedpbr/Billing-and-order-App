@@ -19,6 +19,7 @@ export function SimpleCart({
   sym,
   customer,
   priceChoice = null,
+  agentChoice = null,
   total,
   discount,
   onDiscount,
@@ -57,6 +58,8 @@ export function SimpleCart({
   customer: Customer | null;
   /** the customer has their own price group: their price or the normal one for this bill; null = nothing to choose */
   priceChoice?: { options: PriceOption[]; value: number | null; onChange: (id: number | null) => void } | null;
+  /** Settings › Sales agents: who earns on this bill; stays picked for the next one. null = agents are off */
+  agentChoice?: { agents: Array<{ id: number; name: string }>; value: number | null; onChange: (id: number | null) => void } | null;
   total: Decimal;
   /** the bill discount already taken off `total` */
   discount: BillDiscount;
@@ -140,6 +143,15 @@ export function SimpleCart({
         </div>
       )}
 
+      {agentChoice && !changing && (
+        <label className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-2 text-[15px]">
+          <span className="text-ink-soft">{t("Sales agent")}</span>
+          <select value={agentChoice.value ?? ""} onChange={(e) => agentChoice.onChange(Number(e.target.value) || null)} className={`h-11 min-w-0 flex-1 rounded-lg border px-3 text-[15px] font-bold ${agentChoice.value ? "border-brand bg-brand-soft text-brand" : "border-line bg-white text-ink"}`}>
+            <option value="">{t("No agent")}</option>
+            {agentChoice.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
+      )}
       <div ref={list} className="min-h-0 flex-1 overflow-auto">
         {empty ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-ink-soft">

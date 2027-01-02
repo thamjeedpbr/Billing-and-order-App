@@ -675,5 +675,7 @@ export const hi: Record<string, string> = {
   "Kept bill removed": "रखा हुआ बिल हटा दिया",
   "This bill is no longer kept for later": "यह बिल अब बाद के लिए रखा नहीं है",
   "Special price": "खास कीमत",
+  "Sales agent": "सेल्स एजेंट",
+  "No agent": "कोई एजेंट नहीं",
   "Normal price": "सामान्य कीमत",
 };

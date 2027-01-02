@@ -21,6 +21,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
   ]},
   { title: "Selling & printing", icon: "print", items: [
     { href: "/settings/pos", label: "POS settings", perm: "settings.business", desc: "Order now and pay later, order bill (estimate), kitchen slip, pay by QR, Weigh button, cash register, when the day starts" },
+    { href: "/commissions/rules", label: "Sales agents & commission", perm: "commissions.rules.manage", desc: "Switch sales agents on bills on or off, who can be picked, and what each one earns" },
     { href: "/settings/printers", label: "Printers", perm: "printer.manage", desc: "Receipt, kitchen and label printers (network, USB)" },
     { href: "/settings/print-templates", label: "Print templates", perm: "settings.print_templates", desc: "Invoice and bill layouts: pick one per document, edit the header, headings, footer and QR" },
     { href: "/settings/labels", label: "Labels", perm: "settings.labels", desc: "Barcode label sizes and templates, weighing-scale labels" },

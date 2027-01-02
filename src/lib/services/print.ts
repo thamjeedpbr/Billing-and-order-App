@@ -311,7 +311,7 @@ export async function queueKot(tx: Tx, ticketId: number, kind: KotKind, lineIds?
   const [t] = await tx.execute<{ business_id: number; location_id: number; created_at: Date; station: string; printer_id: number | null; chars: number | null;
     token_no: string | null; order_type: string | null; promised_at: Date | null; table_name: string | null; server: string | null; tz: string | null; settings: Record<string, unknown> | null; modules: Record<string, boolean> | null }>(sql`
     select kt.business_id, kt.location_id, kt.created_at, st.name as station, p.id as printer_id, p.chars_per_line as chars,
-      d.token_no, d.order_type, d.promised_at, tb.name as table_name, trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')) as server, b.time_zone as tz, b.settings, b.enabled_modules as modules
+      d.token_no, d.order_type, d.promised_at, case when tb.kind <> 'link' then tb.name end as table_name, trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')) as server, b.time_zone as tz, b.settings, b.enabled_modules as modules
     from kitchen_tickets kt
     join kitchen_stations st on st.id = kt.station_id
     left join printers p on p.id = st.printer_id and p.is_active and p.business_id = kt.business_id

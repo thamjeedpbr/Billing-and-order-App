@@ -4,7 +4,7 @@ import { id, fk, softDelete, money, qty } from "./_shared";
 import { businesses, locations } from "./tenant";
 import { users } from "./auth";
 import { products } from "./products";
-import { categories } from "./master";
+import { categories, priceGroups } from "./master";
 import { documents, documentLines } from "./documents";
 
 export const printers = pgTable("printers", {
@@ -151,8 +151,11 @@ export const tables_ = pgTable("tables_", {
   name: text("name").notNull(),
   capacity: integer("capacity"),
   isActive: boolean("is_active").notNull().default(true),
-  // docs/41 — QR menu: a table, or an area (Counter, Garden, Room 12) with a code of its own
-  kind: text("kind").notNull().default("table").$type<"table" | "area">(),
+  // docs/41 — QR menu: a table, an area (Counter, Garden, Room 12), or a link to share, each with a code of its own
+  kind: text("kind").notNull().default("table").$type<"table" | "area" | "link">(),
+  /** links only (docs/41 §4a): the price group its guests start on, and the sales agent its orders are for */
+  priceGroupId: fk("price_group_id").references(() => priceGroups.id),
+  agentId: fk("agent_id").references(() => users.id),
   /** the code's address, /m/<token>: `<business>-<random>`; a new one makes the printed code stop working */
   qrToken: text("qr_token"),
   qrEnabled: boolean("qr_enabled").notNull().default(true),

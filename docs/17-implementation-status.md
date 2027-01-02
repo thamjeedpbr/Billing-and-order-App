@@ -926,3 +926,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Simple POS cart shows the item just added at the top. The bill and its print keep the order the items were added in.
 - Receipts print the item's category in small letters under its name. Switch: Settings › Print templates › Layout › *Category under the item* (on by default). A4 pages and kitchen slips are unchanged. The order bill always prints it.
 - No migration, no new permission. Tests: `tests/print-templates.test.ts`, `tests/simple-cart.test.ts`.
+
+## Menu links with a price group and a sales agent — 2027-01-02 — docs/41 §4a, docs/modules/commissions.md
+- QR menu › Tables & codes › *Menu links*: a link that opens the menu at a price group's prices, for a sales agent, or both. Guests switch between that group and the normal price only.
+- *Sales agents on bills*: one on/off switch. The agent can now also be picked on the simple POS, and orders keep theirs until the bill.
+- Sales list: agent filter. New report *Sales by agent* with sales, returns, profit and commission.
+- Migration 0127 (`tables_.price_group_id`, `tables_.agent_id`, index on `documents.commission_agent_id`). No new permission. Tests: `tests/qr-menu-orders.test.ts`, `tests/commissions.test.ts`.

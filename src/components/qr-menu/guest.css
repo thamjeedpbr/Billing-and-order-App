@@ -30,6 +30,13 @@
 .qm-cat.is-on { color: var(--qm-text); border-bottom-color: var(--qm-button); }
 .qm-cats.is-bottom .qm-cat.is-on { border-bottom-color: transparent; border-top-color: var(--qm-button); }
 
+/* a link's price group or the normal prices, beside the category bar */
+.qm-prices { flex: none; display: flex; gap: 6px; padding: 8px 12px; background: var(--qm-card); border-bottom: 1px solid var(--qm-line); }
+.qm-prices.is-bottom { border-bottom: 0; border-top: 1px solid var(--qm-line); }
+.qm-prices.is-bottom:last-child { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+.qm-prices button { flex: 1; min-width: 0; min-height: 44px; padding: 4px 10px; border: 1px solid var(--qm-line); border-radius: 10px; background: var(--qm-card); color: var(--qm-text); font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.qm-prices button.is-on { border-color: var(--qm-button); background: var(--qm-button); color: var(--qm-on-button); }
+
 .qm-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .qm-inner { max-width: 760px; margin: 0 auto; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 

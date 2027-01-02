@@ -38,6 +38,8 @@ export function qrOrderSettings(raw: unknown): QrOrderSettings {
 }
 
 export const PAY_LABEL: Record<QrPayment, string> = { later: "Pay later", cash: "Cash at the table", online: "Pay now (UPI, card, net banking)" };
+/** Cash on an order from a shared link, which nobody sits at. */
+export const PICKUP_CASH = "Cash when you collect it";
 /** The ways to pay, the first one picked for the guest. Paying with test keys is never the first. */
 export const payments = (s: Pick<QrOrderSettings, "payLater" | "cash" | "online">): QrPayment[] =>
   [...(s.online === "on" ? ["online" as const] : []), ...(s.payLater ? ["later" as const] : []), ...(s.cash ? ["cash" as const] : []), ...(s.online === "test" ? ["online" as const] : [])];
@@ -49,7 +51,7 @@ export const PAYING_MS = 10 * 60 * 1000;
 export const ORDER_LIMITS = {
   lines: 50, quantity: 99, note: 120, name: 60,
   /** orders waiting to be accepted at once, from one phone and at one table */
-  waitingPerDevice: 3, waitingPerTable: 6,
+  waitingPerDevice: 3, waitingPerTable: 6, /** a link is shared with many people */ waitingPerLink: 60,
   /** a shop's QR orders in 24 hours */
   perDay: 2000,
 } as const;
@@ -63,6 +65,8 @@ export const placeSchema = z.object({
     .refine((l) => new Set(l.map((x) => x.id)).size === l.length, "The same item is there twice"),
   name: z.string().trim().max(ORDER_LIMITS.name).default(""), phone: z.string().trim().max(30).default(""),
   payment: z.enum(["later", "cash", "online"]),
+  /** the prices on the guest's screen: the link's price group, or the normal ones */
+  prices: z.enum(["group", "normal"]).default("normal"),
   /** one per cart: a double tap or a retry makes one order */
   key: z.string().regex(/^[A-Za-z0-9-]{16,64}$/), device: z.string().regex(/^[A-Za-z0-9-]{16,64}$/),
 });

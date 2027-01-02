@@ -96,7 +96,7 @@ async function loadPrintable(session: Session, id: number, types: string[], view
   ]);
   return {
     ...d, lines, customer: customer ?? null, location: location ?? null, payments: pays,
-    createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "", returns: [],
+    createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "", agentName: null, returns: [],
     parentDocNo: parent[0]?.docNo ?? (d.parentId ? `#${d.parentId}` : null),
   };
 }
