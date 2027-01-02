@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { companyDetailsPcs, getBusinessAdmin, licensingOf, listPlans } from "@/lib/services/platform";
+import { WebAddress } from "@/components/admin/WebAddress";
+import { addressesOf } from "@/lib/services/business-addresses";
 import { CompanyDetails } from "@/components/admin/CompanyDetails";
 import { companyDetailsOf } from "@/lib/platform/company-details";
 import { describeActivity, listActivity } from "@/lib/services/platform-overview";
@@ -137,6 +139,8 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
             {offline && <CompanyDetails businessId={b.id} details={companyDetailsOf(b, (countryById(b.countryId) ?? DEFAULT_COUNTRY).code)} countryId={b.countryId ?? null}
               countries={activeCountries(b.countryId).map((c) => ({ id: c.id, code: c.code, dialCode: c.dialCode, label: countryLabel(c) }))} taxLabel={taxWords(b).number}
               pcs={tab === "overview" ? await companyDetailsPcs(b.id) : []} />}
+            {!offline && <WebAddress businessId={b.id} subdomain={b.subdomain} baseDomain={process.env.APP_BASE_DOMAIN ?? null} serverIp={process.env.SERVER_IP ?? null}
+              addresses={(await addressesOf(b.id)).map((a) => ({ kind: a.kind, host: a.host, live: !!a.liveAt, checked: !!a.checkedAt, error: a.lastError }))} />}
             <Box title="Owner" pad>
               {owner ? (
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[13.5px]">

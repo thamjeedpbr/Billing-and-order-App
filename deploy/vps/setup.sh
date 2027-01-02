@@ -91,6 +91,9 @@ else
   echo "    no /etc/nginx/sites-available — add deploy/vps/nginx-billing.conf to your nginx config by hand"
 fi
 
+echo "==> companies' own web addresses (docs/45)"
+bash "$HERE/install-domains.sh" || echo "    not set up yet — run deploy/vps/install-domains.sh after the main address has HTTPS"
+
 cat <<EOF
 
 Done. Next:

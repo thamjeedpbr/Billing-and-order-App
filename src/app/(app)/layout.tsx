@@ -16,7 +16,7 @@ import { canOpen, homeLabel, landingPath } from "@/lib/auth/landing";
 import { CountryProvider } from "@/components/phone/CountryContext";
 import { MessageTemplatesProvider } from "@/components/messages/MessageTemplates";
 import { editedMessages } from "@/lib/message-templates";
-import { publicLinkOrigin } from "@/lib/public-origin";
+import { companyLinkOrigin } from "@/lib/company-origin";
 import { taxWords } from "@/lib/tax-system";
 import { fmtTime } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
@@ -111,7 +111,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <OrderRulesProvider value={orderRules}>
     <OrderAlertsProvider topics={orderTopics} alerts={after !== null}>
     <WhatsappUnreadProvider topic={wa?.[1] ?? null} initial={wa?.[0] ?? 0}>
-    <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone} tax={taxWords(s.business)} publicOrigin={publicLinkOrigin()}
+    <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone} tax={taxWords(s.business)} publicOrigin={await companyLinkOrigin(s.business?.id)}
       currency={s.business ? { currencyCode: s.business.currencyCode, currencySymbol: s.business.currencySymbol, currencyPlacement: s.business.currencyPlacement } : null}>
     <MessageTemplatesProvider edited={editedMessages(settings)} shop={s.business.name}>
     <AppShell orderAlert={orderAlert} phoneBill={can(s, "sale.create") && can(s, "pos.access")} nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}

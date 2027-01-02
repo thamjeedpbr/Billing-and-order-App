@@ -30,7 +30,7 @@ export default async function JobSticker({ params, searchParams }: { params: Pro
   const session = await pageSession("repair.print");
   const t = typeof sp.t === "string" ? sp.t.slice(0, 20) : null;
   const one = !!sp.one;
-  const r = await repairStickerLabels(session, Number(id), one, t, Number(sp.qty) || 1, await linkOrigin());
+  const r = await repairStickerLabels(session, Number(id), one, t, Number(sp.qty) || 1, await linkOrigin(session.business!.id));
   if (!r) notFound();
   const jobs = r.data.jobs;
   const { layout, layouts, qty } = r.data;

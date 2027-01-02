@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, integer, bigint, jsonb, timestamp, numeric, index, uniqueIndex, uuid, primaryKey } from "drizzle-orm/pg-core";
+import { check, pgTable, text, boolean, integer, bigint, jsonb, timestamp, numeric, index, uniqueIndex, uuid, primaryKey } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, money, timestamps } from "./_shared";
 import { businesses } from "./tenant";
@@ -154,6 +154,19 @@ export const loginDirectory = pgTable("login_directory", {
   businessId: fk("business_id").notNull().references(() => businesses.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("login_directory_business_idx").on(t.businessId)]);
+
+// docs/45 — a company's own web addresses: <subdomain>.<APP_BASE_DOMAIN> and its own domain, one of each. Control
+// database only. live_at = the server answers on it over HTTPS (null: links still use the shared address).
+export const businessAddresses = pgTable("business_addresses", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  host: text("host").notNull(),
+  liveAt: timestamp("live_at", { withTimezone: true }),
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  ...timestamps,
+}, (t) => [uniqueIndex("business_addresses_host_uq").on(t.host), uniqueIndex("business_addresses_business_kind_uq").on(t.businessId, t.kind), check("business_addresses_kind_chk", sql`kind in ('subdomain','domain')`)]);
 
 // docs/19 §1, §4–5 — desktop PCs, activation keys and the licences issued to them. Control database only.
 export const devices = pgTable("devices", {

@@ -902,3 +902,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Simple POS: the price row under the customer shows for walk-ins too, with every price group (`pos.change_price_group`). A walk-in starts on the normal price, a customer on their own group. Classic: "Default price" now reads "Normal price".
 - An order now keeps the price group it was taken on (it was not stored before), and a POS bill or an order on the normal price stays normal for a customer with a price group, so Edit, a kept bill and "You saved" are right.
 - No migration, no new permission. Tests: `tests/price-options.test.ts`.
+
+## Companies' own web addresses — 2027-01-02 — docs/45-company-web-addresses.md
+- Super admin › business › Web address: add or change the subdomain, and connect the company's own domain; shows whether it works, or why not. Names our other apps use are blocked.
+- Customer links, QR codes, WhatsApp messages and the password reset email use the company's own address once it works.
+- Server: `billing-domains.timer` sets up nginx and certificates, and adds `*.quikpair.com` with a Cloudflare token. **Not installed on the live server yet.**
+- Migration 0124 (`business_addresses`, control only). No new permission. Tests: `tests/business-addresses.test.ts`.

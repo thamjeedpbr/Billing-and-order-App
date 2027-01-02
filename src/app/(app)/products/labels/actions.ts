@@ -115,7 +115,7 @@ export const printUseLabelsAction = sessionAction({
     const test = input.use === "layoutTest" ? await getRepairLayout(session, input.id) : null;
     const r = input.use === "usedTag" ? await usedTagLabels(session, input.id, input.qty, input.t)
       : input.use === "layoutTest" ? test?.kind === "sticker" ? sampleLabels(test, session.business!.name) : null
-      : await repairStickerLabels(session, input.id, input.one, input.t, input.qty, await linkOrigin());
+      : await repairStickerLabels(session, input.id, input.one, input.t, input.qty, await linkOrigin(session.business!.id));
     if (!r) throw new AppError(input.use === "usedTag" ? "Phone not found" : input.use === "layoutTest" ? "That layout no longer exists" : "Job not found");
     if (!r.template) throw new AppError("These print with the built-in layout — pick a label template for them in Settings › Labels to use a label printer");
     if (r.template.media !== "roll") throw new AppError("A label printer needs a roll template — pick one (or print this sheet from the browser)");

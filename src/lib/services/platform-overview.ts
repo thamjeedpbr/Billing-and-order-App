@@ -277,6 +277,7 @@ export function describeActivity(a: Pick<ActivityRow, "entity" | "action" | "cha
   const key = `${a.entity}.${a.action}`;
   const words: Record<string, string> = {
     "business.created_by_super_admin": "created the business",
+    "business.web_address_changed": "changed its web address",
     "business.switched_off": "switched the business off",
     "business.switched_on": "switched the business on",
     "subscription.plan_assigned": "set the plan",

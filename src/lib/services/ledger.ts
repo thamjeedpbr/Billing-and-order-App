@@ -19,7 +19,7 @@ import { spendableWallet } from "./customer-balance";
 import { openBillsDueTx, settleContactSplitTx, splitSchema } from "./wallet-settle";
 import { taxWords } from "@/lib/tax-system";
 import { advanceVatOptions } from "./advance-post";
-import { publicLinkOrigin } from "@/lib/public-origin";
+import { companyLinkOrigin } from "@/lib/company-origin";
 
 /**
  * modules/contacts.md §Statement & sharing + modules/payments.md — one ledger per contact:
@@ -316,7 +316,7 @@ export const ensurePublicToken = action({
     if (!token || rotate) { token = publicToken(await linkBusiness(db, session.business!.id), ulid().toLowerCase()); await db.update(s.contacts).set({ publicToken: token }).where(eq(s.contacts.id, contactId)); }
     token = linkToken(await linkBusiness(db, session.business!.id), token); // an older token, saved without its business: the link adds it
     revalidatePath(`/contacts/${contactId}`);
-    return { token, url: `${publicLinkOrigin() ?? ""}/s/${token}` };
+    return { token, url: `${(await companyLinkOrigin(session.business!.id)) ?? ""}/s/${token}` };
   },
 });
 export async function contactByToken(token: string) {
