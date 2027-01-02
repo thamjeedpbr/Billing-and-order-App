@@ -579,10 +579,14 @@ export async function posCatalog(session: Session, locationId: number) {
 }
 /**
  * Items beyond the ones the POS page carried (a business with more than POS_PRELOAD): a name / SKU search, an exact
- * barcode or SKU (a scan), or one category. The counter merges them into its list.
+ * barcode or SKU (a scan), one category, or the items of a cart brought back after a reload (`ids`). The counter merges them into its list.
  */
-export async function posItemsAction(locationId: number, by: { q?: string; categoryId?: number }) {
+export async function posItemsAction(locationId: number, by: { q?: string; categoryId?: number; ids?: number[] }) {
   const session = await requirePermission("pos.access", { locationId });
+  if (by.ids) {
+    const ids = by.ids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 300);
+    return ids.length ? posItems(session, locationId, inArray(s.variations.id, ids), 300) : [];
+  }
   const q = (by.q ?? "").trim().slice(0, 80);
   const term = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   // a scale label (docs/35): its item code names the scale code / SKU — the counter's resolveScan makes the exact pick

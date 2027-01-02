@@ -13,6 +13,7 @@ const WEIGH = /^(kg|kgs|g|gm|gms|l|ltr|litre|liter)$/i;
 /** SELL screen, left side of the Simple POS: big search, category chips, picture tiles. One tap = one unit added. */
 export function SimpleCatalog({
   catalog,
+  empty,
   items,
   cat,
   setCat,
@@ -28,6 +29,8 @@ export function SimpleCatalog({
   inCart,
 }: {
   catalog: Catalog;
+  /** What to say when no tile matches: still looking on the server, a hint to type more, or nothing matches. */
+  empty: "looking" | "hint" | "none";
   items: Item[];
   cat: number | null | "featured";
   setCat: (c: number | null | "featured") => void;
@@ -134,7 +137,7 @@ export function SimpleCatalog({
           );
         })}
         {hasMore && <div ref={sentinelRef} className="col-span-full h-10" aria-hidden />}
-        {items.length === 0 && <div className="col-span-full py-16 text-center text-[18px] text-ink-soft">{catalog.more ? t("Looking through all items…") : t("Nothing found")}</div>}
+        {items.length === 0 && <div className="col-span-full py-16 text-center text-[18px] text-ink-soft">{empty === "looking" ? t("Looking through all items…") : empty === "hint" ? t("Not every item is listed here — search or scan to find the rest.") : t("Nothing found")}</div>}
         {catalog.more && !hasMore && items.length > 0 && cat == null && <div className="col-span-full py-3 text-center text-[15px] text-ink-soft">{t("Not every item is listed here — search or scan to find the rest.")}</div>}
       </div>
     </section>

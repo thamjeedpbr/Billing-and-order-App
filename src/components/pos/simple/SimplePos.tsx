@@ -55,6 +55,7 @@ export function SimplePos({
   canMoney = { receive: false, pay: false, addCustomer: false },
   prefs,
   catalog,
+  empty,
   items,
   cat,
   setCat,
@@ -127,6 +128,8 @@ export function SimplePos({
   /** Language, text size, sounds for this device (More tab). */
   prefs: DevicePrefs;
   catalog: Catalog;
+  /** What to say when no tile matches: still looking on the server, a hint to type more, or nothing matches. */
+  empty: "looking" | "hint" | "none";
   items: Item[];
   cat: number | null | "featured";
   setCat: (c: number | null | "featured") => void;
@@ -335,6 +338,7 @@ export function SimplePos({
             </div>
             <SimpleCatalog
               catalog={catalog}
+              empty={empty}
               items={tiles}
               cat={cat}
               setCat={setCat}
